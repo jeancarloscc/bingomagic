@@ -1,10 +1,8 @@
 from dataclasses import dataclass
-from typing import List
 from enum import Enum
 
 
 class TipoPremio(Enum):
-    """Tipos de prêmios possíveis no bingo."""
     QUINTA = "Quinta"
     QUINA = "Quina"
     CARTELA_CHEIA = "Cartela Cheia"
@@ -17,44 +15,39 @@ class TipoPremio(Enum):
 
 @dataclass
 class Premio:
-    """Representa um prêmio do bingo."""
     descricao: str
-    tipo: str  # Tipo do prêmio (quinta, cartela cheia, etc.)
-    ordem: int = 0  # Ordem de sorteio
+    tipo: str
+    ordem: int = 0
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.tipo}: {self.descricao}"
 
 
 class PremioManager:
-    """Gerenciador de prêmios do bingo."""
+    """Gerencia a lista ordenada de prêmios de um evento de bingo."""
 
-    def __init__(self):
-        self.premios: List[Premio] = []
+    def __init__(self) -> None:
+        self._premios: list[Premio] = []
 
-    def adicionar_premio(self, descricao: str, tipo: str):
-        """Adiciona um prêmio à lista."""
-        ordem = len(self.premios) + 1
-        premio = Premio(descricao=descricao, tipo=tipo, ordem=ordem)
-        self.premios.append(premio)
+    def adicionar_premio(self, descricao: str, tipo: str) -> Premio:
+        premio = Premio(descricao=descricao, tipo=tipo, ordem=len(self._premios) + 1)
+        self._premios.append(premio)
         return premio
 
-    def remover_premio(self, index: int):
-        """Remove um prêmio da lista."""
-        if 0 <= index < len(self.premios):
-            self.premios.pop(index)
-            # Reordena os prêmios restantes
-            for i, premio in enumerate(self.premios):
-                premio.ordem = i + 1
+    def remover_premio(self, index: int) -> None:
+        if 0 <= index < len(self._premios):
+            self._premios.pop(index)
+            self._reordenar()
 
-    def limpar_premios(self):
-        """Remove todos os prêmios."""
-        self.premios.clear()
+    def limpar_premios(self) -> None:
+        self._premios.clear()
 
-    def obter_premios(self) -> List[Premio]:
-        """Retorna a lista de prêmios."""
-        return self.premios
+    def obter_premios(self) -> list[Premio]:
+        return list(self._premios)
 
     def total_premios(self) -> int:
-        """Retorna o total de prêmios cadastrados."""
-        return len(self.premios)
+        return len(self._premios)
+
+    def _reordenar(self) -> None:
+        for i, premio in enumerate(self._premios):
+            premio.ordem = i + 1

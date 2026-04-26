@@ -1,64 +1,57 @@
 import random
 from dataclasses import dataclass, field
 
+RANGES_POR_COLUNA: dict[str, tuple[int, int]] = {
+    "B": (1, 15),
+    "I": (16, 30),
+    "N": (31, 45),
+    "G": (46, 60),
+    "O": (61, 75),
+}
+
 
 @dataclass
 class BingoCard:
-    columns: dict = field(default_factory=dict)
-    # True para 24 quadrados (centro FREE), False para 25
+    columns: dict[str, list[int]] = field(default_factory=dict)
     tem_free: bool = True
 
-    def to_matrix(self):
-        """Converte o dicionário de colunas em matriz de bingo."""
-        matrix = []
-        for i in range(5):
-            row = []
-            for col in "BINGO":
-                numbers = self.columns[col]
+    def to_matrix(self) -> list[list[str]]:
+        """Converte as colunas em matriz 5×5 de strings formatadas."""
+        return [
+            [self._valor_celula(col, linha) for col in "BINGO"]
+            for linha in range(5)
+        ]
 
-                # Coluna N tem tratamento especial se tem FREE
-                if col == "N" and self.tem_free:
-                    if i == 2:
-                        row.append("  ")  # Espaço central FREE
-                    elif i < 2:
-                        # Índices 0,1 mapeiam para 0,1
-                        row.append(f"{numbers[i]:02}")
-                    else:  # i > 2 (índices 3,4)
-                        # Índices 3,4 mapeiam para 2,3
-                        row.append(f"{numbers[i-1]:02}")
-                else:
-                    # Outras colunas ou coluna N sem FREE (todas têm 5 números)
-                    if i < len(numbers):
-                        row.append(f"{numbers[i]:02}")
-                    else:
-                        row.append("  ")
-            matrix.append(row)
-        return matrix
+    def _valor_celula(self, coluna: str, linha: int) -> str:
+        """Retorna o valor formatado de uma célula, ou espaço para o FREE central."""
+        numeros = self.columns[coluna]
+        if coluna == "N" and self.tem_free:
+            if linha == 2:
+                return "  "
+            indice = linha if linha < 2 else linha - 1
+            return f"{numeros[indice]:02}"
+        if linha < len(numeros):
+            return f"{numeros[linha]:02}"
+        return "  "
 
 
 class BingoGenerator:
-    """Responsável por gerar cartelas de Bingo únicas."""
+    """Gera cartelas de Bingo com números únicos por coluna."""
 
-    @staticmethod
-    def gerar_coluna(inicio, fim, qtd):
-        return random.sample(range(inicio, fim + 1), qtd)
-
-    def gerar_cartela(self, tem_free=True):
+    def gerar_cartela(self, tem_free: bool = True) -> BingoCard:
         """
         Gera uma cartela de bingo.
 
         Args:
-            tem_free: Se True, gera 24 números (centro FREE). 
-                     Se False, gera 25 números (todos preenchidos).
+            tem_free: Se True, centro livre (24 números). Se False, 25 números.
         """
-        # Coluna N: 4 números se tem FREE, 5 se não tem
-        qtd_n = 4 if tem_free else 5
-
         columns = {
-            "B": self.gerar_coluna(1, 15, 5),
-            "I": self.gerar_coluna(16, 30, 5),
-            "N": self.gerar_coluna(31, 45, qtd_n),
-            "G": self.gerar_coluna(46, 60, 5),
-            "O": self.gerar_coluna(61, 75, 5),
+            coluna: self._gerar_coluna(coluna, tem_free)
+            for coluna in "BINGO"
         }
         return BingoCard(columns=columns, tem_free=tem_free)
+
+    def _gerar_coluna(self, coluna: str, tem_free: bool) -> list[int]:
+        inicio, fim = RANGES_POR_COLUNA[coluna]
+        qtd = 4 if (coluna == "N" and tem_free) else 5
+        return random.sample(range(inicio, fim + 1), qtd)
