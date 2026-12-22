@@ -18,9 +18,6 @@ st.set_page_config(page_title="Bingo App", layout="centered")
 st.title("🎲 Bingo App — Clean Architecture")
 
 # --- Inicialização de estados ---
-if "draw" not in st.session_state:
-    st.session_state.draw = BingoDraw()
-
 if "premio_manager" not in st.session_state:
     st.session_state.premio_manager = PremioManager()
 
@@ -33,6 +30,7 @@ aba = st.sidebar.radio(
 BASE_DIR = os.path.dirname(__file__)
 FONT_PATH = os.path.join(BASE_DIR, "assets", "fonts", "BebasNeue-Regular.ttf")
 REGISTRO_PATH = os.path.normpath(os.path.join(BASE_DIR, "..", "..", "cartelas.json"))
+SORTEIO_PATH = os.path.normpath(os.path.join(BASE_DIR, "..", "..", "sorteio.json"))
 
 # Verifica se os arquivos essenciais existem
 if not os.path.exists(FONT_PATH):
@@ -40,17 +38,24 @@ if not os.path.exists(FONT_PATH):
     st.stop()
 
 
-def carregar_registro() -> tuple[dict[int, BingoCard], set[int]]:
-    """Lê o registro: ({número: cartela} de todas as geradas, números das vendidas)."""
-    if not os.path.exists(REGISTRO_PATH):
-        return {}, set()
+def _ler_json(caminho: str):
+    """Lê um arquivo de dados do evento; None se ele ainda não existe."""
+    if not os.path.exists(caminho):
+        return None
     try:
-        with open(REGISTRO_PATH, encoding="utf-8") as f:
-            dados = json.load(f)
+        with open(caminho, encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         # Stop instead of continuing, so a later save never overwrites the damaged file.
-        st.error(f"❌ Não foi possível ler o registro de cartelas ({REGISTRO_PATH}): {e}")
+        st.error(f"❌ Não foi possível ler {caminho}: {e}")
         st.stop()
+
+
+def carregar_registro() -> tuple[dict[int, BingoCard], set[int]]:
+    """Lê o registro: ({número: cartela} de todas as geradas, números das vendidas)."""
+    dados = _ler_json(REGISTRO_PATH)
+    if dados is None:
+        return {}, set()
     cartelas = {int(numero): BingoCard(**c) for numero, c in dados["cartelas"].items()}
     return cartelas, set(dados["vendidas"])
 
@@ -62,6 +67,16 @@ def salvar_registro(cartelas: dict[int, BingoCard], vendidas: set[int]) -> None:
     }
     with open(REGISTRO_PATH, "w", encoding="utf-8") as f:
         json.dump(dados, f, indent=1)
+
+
+def carregar_sorteados() -> list[int]:
+    """Números já sorteados, na ordem, gravados para sobreviver a recarregar a página."""
+    return _ler_json(SORTEIO_PATH) or []
+
+
+def salvar_sorteados(sorteados: list[int]) -> None:
+    with open(SORTEIO_PATH, "w", encoding="utf-8") as f:
+        json.dump(sorteados, f)
 
 
 # ---------------------------------------------------------------------------
@@ -550,8 +565,7 @@ def _letra(num: int) -> str:
     return "BINGO"[(num - 1) // 15]
 
 
-def _render_controles_sorteio():
-    draw = st.session_state.draw
+def _render_controles_sorteio(draw: BingoDraw):
     st.sidebar.divider()
     st.sidebar.subheader("🎱 Controle do sorteio")
 
@@ -568,17 +582,20 @@ def _render_controles_sorteio():
                 st.sidebar.warning(f"O número {num} já foi sorteado!")
             else:
                 draw.adicionar_numero(num)
+                salvar_sorteados(draw.sorteados)
         except ValueError:
             st.sidebar.error("Por favor, insira um número válido.")
 
     if st.sidebar.button("↩️ Desfazer último", disabled=not draw.sorteados):
         removido = draw.desfazer_ultimo()
+        salvar_sorteados(draw.sorteados)
         st.sidebar.info(f"Número {removido} removido.")
 
     with st.sidebar.popover("🔄 Reiniciar sorteio", disabled=not draw.sorteados):
         st.write("Apagar todos os números sorteados?")
         if st.button("Sim, apagar tudo", type="primary"):
             draw.reiniciar()
+            salvar_sorteados(draw.sorteados)
             st.rerun()
 
 
@@ -668,15 +685,92 @@ def _render_proximos(proximos: list[tuple[int, str, list[int]]], em_jogo: int) -
                             f"{', '.join(f'{_letra(n)} {n}' for n in faltam)}")
 
 
+def _render_controle_conferencia() -> None:
+    st.sidebar.divider()
+    st.sidebar.subheader("🔎 Conferir cartela")
+    with st.sidebar.form("conferir_cartela", clear_on_submit=True):
+        entrada = st.text_input("Nº da cartela:", placeholder="Ex.: 12")
+        conferir = st.form_submit_button("Mostrar no telão")
+
+    if conferir:
+        try:
+            st.session_state.conferir_numero = int(entrada)
+        except ValueError:
+            st.sidebar.error("Digite só o número da cartela, ex.: 12")
+
+    if "conferir_numero" in st.session_state and st.sidebar.button("✖️ Fechar conferência"):
+        del st.session_state.conferir_numero
+
+
+def _html_cartela_conferida(numero: int, card: BingoCard, sorteados: list[int],
+                            vendida: bool) -> str:
+    marcados = set(sorteados)
+    celulas = [
+        f'<div style="background:{CORES_LETRA[letra]}; color:white; font-weight:800; '
+        f'border-radius:0.4vw; text-align:center;">{letra}</div>'
+        for letra in "BINGO"
+    ]
+    for linha in card.grade():
+        for coluna, n in enumerate(linha):
+            if n is None or n in marcados:
+                cor = CORES_LETRA["BINGO"[coluna]]
+                estilo = f"background:{cor}; color:white; font-weight:800;"
+            else:
+                estilo = "background:#f2f2f2; color:#9e9e9e;"
+            texto = "FREE" if n is None else n
+            celulas.append(f'<div style="{estilo} border-radius:0.4vw; text-align:center; '
+                           f'padding:0.6vw 0;">{texto}</div>')
+
+    resultado = []
+    for tipo, faltam in faltantes_por_tipo(card, sorteados).items():
+        if not faltam:
+            resultado.append(f"✅ <b>{tipo}</b>: completou")
+        else:
+            resultado.append(f"{tipo}: faltam {len(faltam)} "
+                             f"({', '.join(f'{_letra(n)} {n}' for n in faltam[:5])}"
+                             f"{'…' if len(faltam) > 5 else ''})")
+
+    aviso = "" if vendida else (
+        '<div style="background:#c62828; color:white; font-weight:800; border-radius:0.6vw; '
+        'padding:0.6vw; margin-bottom:0.8vw;">⚠️ ESTA CARTELA NÃO FOI VENDIDA</div>')
+    return (
+        '<div style="border:0.3vw solid #333; border-radius:1vw; padding:1vw 2vw; '
+        'margin-bottom:1.5vw; text-align:center;">'
+        f'{aviso}<div style="font-size:min(3vw, 50px); font-weight:900;">Cartela Nº {numero:04}</div>'
+        '<div style="display:flex; gap:2vw; align-items:center; justify-content:center;">'
+        '<div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:0.35vw; '
+        f'width:min(32vw, 520px); font-size:min(2.2vw, 38px);">{"".join(celulas)}</div>'
+        '<div style="text-align:left; font-size:min(1.8vw, 30px); line-height:1.6;">'
+        f'{"<br>".join(resultado)}</div></div></div>'
+    )
+
+
+def _render_cartela_conferida(sorteados: list[int]) -> None:
+    numero = st.session_state.get("conferir_numero")
+    if numero is None:
+        return
+    cartelas, vendidas = carregar_registro()
+    if numero not in cartelas:
+        st.sidebar.error(f"A cartela Nº {numero:04} não foi gerada.")
+        del st.session_state.conferir_numero
+        return
+    st.markdown(_html_cartela_conferida(numero, cartelas[numero], sorteados, numero in vendidas),
+                unsafe_allow_html=True)
+
+
 def render_sorteio():
     st.set_page_config(layout="wide")
-    _render_controles_sorteio()
+    draw = BingoDraw()
+    draw.sorteados = carregar_sorteados()
+    _render_controles_sorteio(draw)
+    _render_controle_conferencia()
 
-    sorteados = st.session_state.draw.sorteados
+    sorteados = draw.sorteados
     ganhadores, proximos, em_jogo = _conferir_cartelas(sorteados)
     _render_proximos(proximos, em_jogo)
     if any(ganhadores.values()):
         st.markdown(_html_ganhadores(ganhadores), unsafe_allow_html=True)
+    _render_cartela_conferida(sorteados)
 
     col_bola, col_painel = st.columns([1, 2.6], vertical_alignment="center")
     with col_bola:
