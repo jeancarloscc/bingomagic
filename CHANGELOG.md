@@ -5,6 +5,57 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [3.0.0] - 2026-12-22
+
+### ✨ Adicionado
+
+#### Cartelas e registro
+- Cartela simples desenhada pelo app (título B I N G O, grade 5×5 e FREE), sem depender de imagem de molde
+- Numeração das cartelas (`Nº 0001`…) que continua entre gerações
+- Download de todas as cartelas em um único PDF, com 4 cartelas por folha A4 (300 DPI)
+- Registro das cartelas geradas em `cartelas.json`, com botão para limpar o registro
+
+#### Cartelas Vendidas
+- Nova aba para cadastrar as cartelas pagas por número, lista ou intervalo (`1-20, 25, 30`)
+- Só as cartelas vendidas são conferidas no sorteio
+
+#### Sorteio
+- Tela para telão: número atual em destaque, painel dos 75 números e contador
+- Conferência automática a cada número: ganhadores de Cartela cheia, Quina e Coluna/diagonal exibidos no telão
+- Lista de cartelas a 1 ou 2 números de ganhar, visível só para o operador
+- Desfazer o último número e confirmação antes de reiniciar o sorteio
+
+#### Testes e documentação
+- `tests/test_bingo_draw.py`: sorteio, conferência das cartelas e leitura dos Nº vendidos
+- `tests/test_molde_personalizado.py`: detecção automática de quadrados do molde
+- Templates de Pull Request e de issue em `.github/`
+
+### 🔧 Modificado
+
+- **Incompatível:** o app passa a importar o pacote `bingomagic`; é preciso instalá-lo com `poetry install` ou `pip install -e .`
+- **Incompatível:** os métodos de `MoldePersonalizado` e `ConfiguradorInterativo` recebem os bytes da imagem (`molde_bytes`) em vez do caminho do arquivo
+- `ImageGenerator` desenha a cartela a partir da fonte e recebe o número da cartela
+- `BingoDraw` guarda os números na ordem do sorteio
+- A lista de prêmios comporta até 14 prêmios e avisa quando passa disso (antes, os que passavam de 10 eram descartados sem aviso)
+- `molde1.png` passa a ser molde de exemplo para a aba Molde Personalizado
+- Refatoração geral do código, removendo trechos desnecessários e código não utilizado
+- A página da lista de prêmios é montada uma vez só para gerar o PDF e a prévia
+
+### 🐛 Corrigido
+
+- Números da aba Gerar Cartelas desenhados fora da grade
+- Baixar uma cartela apagava as outras cartelas geradas da tela
+- Upload de molde em PDF era aceito, mas quebrava o app (agora só PNG e JPG)
+- Trocar de molde, tipo ou modo reaproveitava as coordenadas antigas
+- Molde em tons de cinza causava erro ao gerar a cartela
+- PDF da lista de prêmios cortava a 3ª linha de listas no fim da folha A4
+- Detecção automática podia usar o cabeçalho BINGO como linha da grade ou colocar o FREE na posição errada
+- Arquivos temporários de molde acumulavam no disco
+
+### 🗑️ Removido
+
+- Upload de molde em PDF
+
 ## [1.0.0] - 2025-11-11
 
 ### ✨ Adicionado

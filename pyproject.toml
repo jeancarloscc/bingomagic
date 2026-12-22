@@ -1,6 +1,6 @@
 [project]
 name = "bingomagic"
-version = "2.0.0"
+version = "3.0.0"
 description = "Aplicação web completa para geração de cartelas de bingo, gerenciamento de sorteios e criação de listas de prêmios profissionais"
 authors = [
     {name = "Jean Carlos", email = "jeancc.costa@gmail.com"}

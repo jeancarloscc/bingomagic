@@ -7,7 +7,7 @@ Este pacote fornece ferramentas para:
 - Criação de listas de prêmios profissionais
 """
 
-__version__ = "1.0.0"
+__version__ = "3.0.0"
 __author__ = "Jean Carlos"
 __email__ = "jeancc.costa@gmail.com"
 
