@@ -1,16 +1,17 @@
 import streamlit as st
 import os
-import tempfile
+import io
 import json
+from dataclasses import asdict
 
 from PIL import Image
-from adapters.configurador_interativo import ConfiguradorInterativo
-from core.bingo_generator import BingoGenerator
-from core.bingo_draw import BingoDraw
-from core.premio_manager import PremioManager, TipoPremio
-from adapters.image_generator import ImageGenerator
-from adapters.molde_personalizado import MoldePersonalizado
-from adapters.premio_card_generator import PremioCardGenerator, EventoInfo
+from bingomagic.adapters.configurador_interativo import ConfiguradorInterativo
+from bingomagic.core.bingo_generator import BingoGenerator, BingoCard
+from bingomagic.core.bingo_draw import BingoDraw, faltantes_por_tipo, ler_numeros
+from bingomagic.core.premio_manager import PremioManager, TipoPremio
+from bingomagic.adapters.image_generator import ImageGenerator
+from bingomagic.adapters.molde_personalizado import MoldePersonalizado
+from bingomagic.adapters.premio_card_generator import PremioCardGenerator, EventoInfo
 
 # --- Configuração inicial ---
 st.set_page_config(page_title="Bingo App", layout="centered")
@@ -25,19 +26,42 @@ if "premio_manager" not in st.session_state:
 
 # --- Definição de abas ---
 aba = st.sidebar.radio(
-    "Escolha:", ["Gerar Cartelas", "Molde Personalizado", "Lista de Prêmios", "Sorteio"])
+    "Escolha:", ["Gerar Cartelas", "Cartelas Vendidas", "Molde Personalizado",
+                 "Lista de Prêmios", "Sorteio"])
 
 # --- Caminhos ---
 BASE_DIR = os.path.dirname(__file__)
 FONT_PATH = os.path.join(BASE_DIR, "assets", "fonts", "BebasNeue-Regular.ttf")
-MOLDE_PATH = os.path.join(BASE_DIR, "assets", "moldes", "molde1.png")
+REGISTRO_PATH = os.path.normpath(os.path.join(BASE_DIR, "..", "..", "cartelas.json"))
 
 # Verifica se os arquivos essenciais existem
 if not os.path.exists(FONT_PATH):
     st.error(f"❌ Fonte não encontrada: {FONT_PATH}")
     st.stop()
-if not os.path.exists(MOLDE_PATH):
-    st.warning(f"⚠️ Molde padrão não encontrado: {MOLDE_PATH}")
+
+
+def carregar_registro() -> tuple[dict[int, BingoCard], set[int]]:
+    """Lê o registro: ({número: cartela} de todas as geradas, números das vendidas)."""
+    if not os.path.exists(REGISTRO_PATH):
+        return {}, set()
+    try:
+        with open(REGISTRO_PATH, encoding="utf-8") as f:
+            dados = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        # Stop instead of continuing, so a later save never overwrites the damaged file.
+        st.error(f"❌ Não foi possível ler o registro de cartelas ({REGISTRO_PATH}): {e}")
+        st.stop()
+    cartelas = {int(numero): BingoCard(**c) for numero, c in dados["cartelas"].items()}
+    return cartelas, set(dados["vendidas"])
+
+
+def salvar_registro(cartelas: dict[int, BingoCard], vendidas: set[int]) -> None:
+    dados = {
+        "cartelas": {numero: asdict(c) for numero, c in cartelas.items()},
+        "vendidas": sorted(vendidas),
+    }
+    with open(REGISTRO_PATH, "w", encoding="utf-8") as f:
+        json.dump(dados, f, indent=1)
 
 
 # ---------------------------------------------------------------------------
@@ -46,43 +70,118 @@ if not os.path.exists(MOLDE_PATH):
 
 def render_gerar_cartelas():
     st.header("🧾 Gerar Cartelas de Bingo")
-    st.markdown("Gere cartelas de bingo usando o molde padrão.")
+    st.markdown("Gere cartelas de bingo simples, prontas para imprimir.")
 
     qtd = st.number_input("Quantidade de cartelas:", 1, 50, 5,
                           help="Escolha quantas cartelas deseja gerar")
     tamanho_fonte = st.slider("Tamanho da fonte:", 40, 120, 80,
                               help="Ajuste o tamanho dos números")
 
+    registro, vendidas = carregar_registro()
+    col_info, col_limpar = st.columns([3, 1])
+    with col_info:
+        info_registro = st.empty()  # filled at the end, after a possible generation
+    with col_limpar:
+        with st.popover("🗑️ Limpar registro", disabled=not registro):
+            st.write("Apagar o registro de todas as cartelas (geradas e vendidas)? "
+                     "Faça isso só ao começar um evento novo.")
+            if st.button("Sim, apagar registro", type="primary"):
+                os.remove(REGISTRO_PATH)
+                st.rerun()
+
     if st.button("🎲 Gerar Cartelas"):
-        if not os.path.exists(MOLDE_PATH):
-            st.error("❌ Molde padrão não encontrado. Use a aba 'Molde Personalizado'.")
-            return
-
         generator = BingoGenerator()
-        image_gen = ImageGenerator(MOLDE_PATH, FONT_PATH)
+        image_gen = ImageGenerator(FONT_PATH)
+        proximo = max(registro, default=0) + 1
+        novas = {proximo + i: generator.gerar_cartela() for i in range(qtd)}
+        registro.update(novas)
+        salvar_registro(registro, vendidas)
+        st.success(f"✅ Cartelas Nº {proximo:04} a {proximo + qtd - 1:04} geradas e registradas.")
 
-        for i in range(qtd):
-            card = generator.gerar_cartela()
-            img = image_gen.gerar_imagem(card, tamanho_fonte=tamanho_fonte)
+        imagens = [
+            image_gen.gerar_imagem(card, numero_cartela=numero, tamanho_fonte=tamanho_fonte)
+            for numero, card in novas.items()
+        ]
 
+        st.download_button(
+            label=f"⬇️ Baixar todas as {qtd} cartelas (PDF, 4 por folha A4)",
+            data=image_gen.gerar_pdf(imagens).getvalue(),
+            file_name=f"cartelas_{proximo:04}_a_{proximo + qtd - 1:04}.pdf",
+            mime="application/pdf",
+            type="primary",
+            on_click="ignore",
+        )
+
+        for i, (numero, img) in enumerate(zip(novas, imagens)):
             col1, col2 = st.columns([3, 1])
             with col1:
-                st.image(img, caption=f"Cartela {i+1}", width='stretch')
+                st.image(img, caption=f"Cartela Nº {numero:04}", width='stretch')
             with col2:
                 st.download_button(
                     label="⬇️ Download PNG",
                     data=img.getvalue(),
-                    file_name=f"cartela_{i+1}.png",
+                    file_name=f"cartela_{numero:04}.png",
                     mime="image/png",
-                    key=f"download_padrao_{i}"
+                    key=f"download_padrao_{i}",
+                    on_click="ignore"
                 )
+
+    info_registro.caption(f"📒 {len(registro)} cartela(s) gerada(s), {len(vendidas)} vendida(s). "
+                          "Cada geração continua a numeração.")
+
+
+# ---------------------------------------------------------------------------
+# Aba: Cartelas vendidas
+# ---------------------------------------------------------------------------
+
+def render_cartelas_vendidas():
+    st.header("🎟️ Cartelas Vendidas")
+    st.markdown("Cadastre os números das cartelas que foram pagas. "
+                "**Só elas são conferidas no sorteio.**")
+
+    cartelas, vendidas = carregar_registro()
+    if not cartelas:
+        st.info("Nenhuma cartela gerada ainda. Gere as cartelas na aba 'Gerar Cartelas'.")
+        return
+
+    with st.form("cadastrar_vendidas", clear_on_submit=True):
+        texto = st.text_input("Nº das cartelas:", placeholder="Ex.: 1-20, 25, 30",
+                              help="Separe por vírgula. Use hífen para intervalos.")
+        col1, col2 = st.columns(2)
+        with col1:
+            cadastrar = st.form_submit_button("✅ Cadastrar como vendidas", type="primary")
+        with col2:
+            remover = st.form_submit_button("↩️ Remover das vendidas")
+
+    if cadastrar or remover:
+        try:
+            numeros = ler_numeros(texto)
+        except ValueError:
+            st.error("Formato inválido. Use números separados por vírgula, ex.: 1-20, 25, 30")
+            numeros = set()
+        inexistentes = numeros - cartelas.keys()
+        if inexistentes:
+            st.error("Estas cartelas não foram geradas: "
+                     + ", ".join(f"{n:04}" for n in sorted(inexistentes)))
+        elif numeros:
+            if cadastrar:
+                vendidas |= numeros
+                st.success(f"✅ {len(numeros)} cartela(s) cadastrada(s) como vendida(s).")
+            else:
+                vendidas -= numeros
+                st.success(f"↩️ {len(numeros)} cartela(s) removida(s) das vendidas.")
+            salvar_registro(cartelas, vendidas)
+
+    st.metric("Cartelas em jogo", f"{len(vendidas)} de {len(cartelas)}")
+    if vendidas:
+        st.write("**Vendidas:** " + ", ".join(f"{n:04}" for n in sorted(vendidas)))
 
 
 # ---------------------------------------------------------------------------
 # Aba 2: Molde personalizado — submodos de detecção de posição
 # ---------------------------------------------------------------------------
 
-def _render_modo_interativo(tmp_path, total_quadrados, molde_gen):
+def _render_modo_interativo(molde_bytes, total_quadrados):
     st.info("👆 **Modo Interativo Simplificado:** Insira as coordenadas X e Y de cada quadrado")
     st.markdown(f"""
     **Como usar:**
@@ -99,12 +198,12 @@ def _render_modo_interativo(tmp_path, total_quadrados, molde_gen):
 
     if st.session_state.pontos_clicados:
         preview = configurador.desenhar_pontos_marcados(
-            tmp_path, st.session_state.pontos_clicados)
+            molde_bytes, st.session_state.pontos_clicados)
         st.image(preview,
                  caption=f"Pontos marcados: {len(st.session_state.pontos_clicados)}/{total_quadrados}",
                  width='stretch')
     else:
-        st.image(tmp_path, caption="Seu molde", width='stretch')
+        st.image(molde_bytes, caption="Seu molde", width='stretch')
 
     with st.form("adicionar_ponto"):
         st.write(f"**Ponto {len(st.session_state.pontos_clicados) + 1}/{total_quadrados}**")
@@ -133,9 +232,7 @@ def _render_modo_interativo(tmp_path, total_quadrados, molde_gen):
         concluir = st.button("✅ Concluir", disabled=not pontos_validos)
 
     if concluir and pontos_validos:
-        img_temp = Image.open(tmp_path)
-        config = configurador._criar_configuracao_dos_pontos(
-            st.session_state.pontos_clicados, img_temp.width, img_temp.height)
+        config = configurador._criar_configuracao_dos_pontos(st.session_state.pontos_clicados)
         st.session_state.configuracao_molde = config
         st.session_state.pontos_clicados = []
         st.success("✅ Configuração salva! Agora você pode gerar as cartelas.")
@@ -145,7 +242,7 @@ def _render_modo_interativo(tmp_path, total_quadrados, molde_gen):
         st.stop()
 
 
-def _render_modo_automatico(tmp_path, total_quadrados, molde_gen):
+def _render_modo_automatico(molde_bytes, total_quadrados, molde_gen):
     st.info("💡 O sistema vai detectar automaticamente os quadrados brancos/claros do molde")
 
     with st.expander("🔧 Ajustar Sensibilidade (Avançado)"):
@@ -160,7 +257,7 @@ def _render_modo_automatico(tmp_path, total_quadrados, molde_gen):
     if st.button("🔍 Detectar Quadrados Automaticamente"):
         try:
             preview, config = molde_gen.visualizar_deteccao(
-                tmp_path, min_area, max_area, esperado=total_quadrados)
+                molde_bytes, min_area, max_area, esperado=total_quadrados)
 
             if preview is not None and config is not None:
                 st.session_state.configuracao_molde = config
@@ -182,40 +279,28 @@ def _render_modo_automatico(tmp_path, total_quadrados, molde_gen):
                 """)
         except Exception as e:
             st.error(f"Erro na detecção: {str(e)}")
-            st.info("💡 Dica: Instale o OpenCV com: pip install opencv-python numpy")
 
 
 def render_molde_personalizado():
     st.header("🎨 Gerar Cartelas com Molde Personalizado")
     st.markdown("""
     **Instruções:**
-    1. Faça upload de um molde de cartela de bingo (PNG, JPG ou PDF)
+    1. Faça upload de um molde de cartela de bingo (PNG ou JPG)
     2. Ajuste as configurações da grade (tamanho da fonte, posições)
     3. Gere as cartelas preenchidas automaticamente
     """)
 
     uploaded_file = st.file_uploader(
-        "Escolha uma imagem do molde", type=["png", "jpg", "jpeg", "pdf"])
+        "Escolha uma imagem do molde", type=["png", "jpg", "jpeg"])
 
     if uploaded_file is None:
         return
 
-    # Persiste o arquivo temporário no session_state para sobreviver a re-runs.
-    # Cria um novo arquivo apenas quando o upload muda (file_id é único por upload).
+    molde_bytes = uploaded_file.getvalue()
     file_id = uploaded_file.file_id
     if st.session_state.get("_molde_file_id") != file_id:
-        old_path = st.session_state.get("_molde_tmp_path")
-        if old_path and os.path.exists(old_path):
-            try:
-                os.unlink(old_path)
-            except OSError:
-                pass
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.png') as tmp_file:
-            tmp_file.write(uploaded_file.getvalue())
-            st.session_state["_molde_tmp_path"] = tmp_file.name
         st.session_state["_molde_file_id"] = file_id
-
-    tmp_path = st.session_state["_molde_tmp_path"]
+        st.session_state.pop("pontos_clicados", None)
 
     st.image(uploaded_file, caption="Molde carregado", width='stretch')
 
@@ -232,7 +317,6 @@ def render_molde_personalizado():
         )
 
     total_quadrados = 24 if "24" in tipo_bingo else 25
-    st.session_state.total_quadrados = total_quadrados
 
     modo_deteccao = st.radio(
         "Como deseja definir onde os números serão colocados?",
@@ -240,10 +324,16 @@ def render_molde_personalizado():
         help=f"Escolha como definir as posições dos {total_quadrados} números"
     )
 
+    # Coordinates belong to one mold/type/mode; any change invalidates them.
+    chave_config = (file_id, total_quadrados, modo_deteccao)
+    if st.session_state.get("_chave_config") != chave_config:
+        st.session_state.pop("configuracao_molde", None)
+        st.session_state["_chave_config"] = chave_config
+
     if modo_deteccao == "👆 Clique Interativo (Recomendado)":
-        _render_modo_interativo(tmp_path, total_quadrados, molde_gen)
+        _render_modo_interativo(molde_bytes, total_quadrados)
     elif modo_deteccao == "🤖 Detecção Automática":
-        _render_modo_automatico(tmp_path, total_quadrados, molde_gen)
+        _render_modo_automatico(molde_bytes, total_quadrados, molde_gen)
     else:
         st.info("📐 O sistema criará uma grade uniforme de 5x5 sobre o molde")
 
@@ -256,7 +346,7 @@ def render_molde_personalizado():
 
     if "configuracao_molde" not in st.session_state:
         if modo_deteccao == "📐 Grade Manual":
-            img_temp = Image.open(tmp_path)
+            img_temp = Image.open(io.BytesIO(molde_bytes))
             st.session_state.configuracao_molde = molde_gen.criar_configuracao_padrao(
                 img_temp.width, img_temp.height)
         else:
@@ -266,7 +356,7 @@ def render_molde_personalizado():
     if st.button("👁️ Visualizar Grade"):
         try:
             preview = molde_gen.visualizar_grade(
-                tmp_path, st.session_state.configuracao_molde)
+                molde_bytes, st.session_state.configuracao_molde)
             st.image(preview,
                      caption="Preview da grade (pontos vermelhos = centros dos números)",
                      width='stretch')
@@ -295,7 +385,7 @@ def render_molde_personalizado():
             for i in range(qtd_cartelas):
                 card = generator.gerar_cartela(tem_free=tem_free)
                 img_buffer, json_data = molde_gen.gerar_cartela(
-                    tmp_path, card, st.session_state.configuracao_molde,
+                    molde_bytes, card, st.session_state.configuracao_molde,
                     numero_cartela=i + 1, tamanho_fonte=tamanho_fonte)
 
                 st.image(img_buffer, caption=f"Cartela {i+1}", width='stretch')
@@ -307,7 +397,8 @@ def render_molde_personalizado():
                         data=img_buffer.getvalue(),
                         file_name=f"cartela_{i+1}.png",
                         mime="image/png",
-                        key=f"png_{i}"
+                        key=f"png_{i}",
+                        on_click="ignore"
                     )
                 with col_b:
                     st.download_button(
@@ -315,6 +406,7 @@ def render_molde_personalizado():
                         data=json_data,
                         file_name=f"cartela_{i+1}_dados.json",
                         mime="application/json",
+                        on_click="ignore",
                         key=f"json_{i}"
                     )
                 st.divider()
@@ -423,22 +515,22 @@ def render_lista_premios():
             )
 
             with st.spinner("Gerando PDF..."):
-                pdf_buffer = card_generator.gerar_pdf_premios(premios_lista, evento, copias_por_lista=copias)
-                imagens = card_generator.gerar_imagens_premios(premios_lista, evento, copias_por_lista=copias)
+                pdf_buffer, preview = card_generator.gerar_premios(
+                    premios_lista, evento, copias_por_lista=copias)
 
             st.success("✅ PDF gerado com sucesso!")
 
             st.subheader("👁️ Preview da Página")
-            for i, img in enumerate(imagens):
-                st.image(img, caption=f"Página {i+1}", use_container_width=True)
-                st.divider()
+            st.image(preview, caption="Página 1", width='stretch')
+            st.divider()
 
             st.download_button(
                 label="⬇️ Baixar PDF dos Prêmios",
                 data=pdf_buffer.getvalue(),
                 file_name="premios_bingo.pdf",
                 mime="application/pdf",
-                type="primary"
+                type="primary",
+                on_click="ignore",
             )
         except FileNotFoundError as e:
             st.error(f"❌ Erro: {str(e)}")
@@ -451,42 +543,146 @@ def render_lista_premios():
 # Aba 4: Sorteio
 # ---------------------------------------------------------------------------
 
-def render_sorteio():
-    st.header("🎯 Sorteio de Números")
+CORES_LETRA = {"B": "#1565c0", "I": "#c62828", "N": "#2e7d32", "G": "#e65100", "O": "#6a1b9a"}
 
-    numero_sorteado = st.text_input("Insira o número sorteado:")
 
-    if st.button("Adicionar número sorteado"):
+def _letra(num: int) -> str:
+    return "BINGO"[(num - 1) // 15]
+
+
+def _render_controles_sorteio():
+    draw = st.session_state.draw
+    st.sidebar.divider()
+    st.sidebar.subheader("🎱 Controle do sorteio")
+
+    with st.sidebar.form("adicionar_numero", clear_on_submit=True):
+        entrada = st.text_input("Número que saiu do globo:")
+        adicionar = st.form_submit_button("➕ Adicionar", type="primary")
+
+    if adicionar:
         try:
-            num = int(numero_sorteado)
-            if num < 1 or num > 75:
-                st.error("Número inválido! Insira um número entre 1 e 75.")
-            elif st.session_state.draw.numero_ja_sorteado(num):
-                st.warning("Número já foi sorteado!")
+            num = int(entrada)
+            if not 1 <= num <= 75:
+                st.sidebar.error("Número inválido! Insira um número entre 1 e 75.")
+            elif draw.numero_ja_sorteado(num):
+                st.sidebar.warning(f"O número {num} já foi sorteado!")
             else:
-                st.session_state.draw.adicionar_numero(num)
-                st.success(f"✅ Número {num} adicionado com sucesso!")
+                draw.adicionar_numero(num)
         except ValueError:
-            st.error("Por favor, insira um número válido.")
+            st.sidebar.error("Por favor, insira um número válido.")
 
-    if st.button("Reiniciar sorteio"):
-        st.session_state.draw.reiniciar()
-        st.info("🔄 Sorteio reiniciado!")
+    if st.sidebar.button("↩️ Desfazer último", disabled=not draw.sorteados):
+        removido = draw.desfazer_ultimo()
+        st.sidebar.info(f"Número {removido} removido.")
 
-    if st.session_state.draw.sorteados:
-        st.write("### Números já sorteados:")
+    with st.sidebar.popover("🔄 Reiniciar sorteio", disabled=not draw.sorteados):
+        st.write("Apagar todos os números sorteados?")
+        if st.button("Sim, apagar tudo", type="primary"):
+            draw.reiniciar()
+            st.rerun()
 
-        numeros_por_linha = 10
-        sorteados = sorted(st.session_state.draw.sorteados)
-        linhas = [sorteados[i:i + numeros_por_linha]
-                  for i in range(0, len(sorteados), numeros_por_linha)]
 
-        for linha in linhas:
-            st.markdown(
-                "<p style='font-size:24px; font-weight:bold; text-align:center;'>" +
-                " ".join(map(str, linha)) + "</p>",
-                unsafe_allow_html=True
-            )
+def _html_bola(sorteados: list[int]) -> str:
+    if sorteados:
+        atual = sorteados[-1]
+        cor, letra, numero = CORES_LETRA[_letra(atual)], _letra(atual), atual
+    else:
+        cor, letra, numero = "#9e9e9e", "", "—"
+    return f"""
+    <div style="display:flex; flex-direction:column; align-items:center; gap:1vw;">
+      <div style="width:min(24vw, 420px); aspect-ratio:1; border-radius:50%; background:{cor};
+                  display:flex; flex-direction:column; align-items:center; justify-content:center;
+                  color:white; box-shadow:0 0.6vw 1.5vw rgba(0,0,0,.35);">
+        <div style="font-size:min(4vw, 70px); font-weight:700; line-height:1;">{letra}</div>
+        <div style="font-size:min(11vw, 190px); font-weight:800; line-height:1;">{numero}</div>
+      </div>
+      <div style="font-size:min(2.2vw, 38px); font-weight:700;">{len(sorteados)} de 75</div>
+    </div>
+    """
+
+
+def _html_painel(sorteados: list[int]) -> str:
+    marcados = set(sorteados)
+    celulas = []
+    for i, letra in enumerate("BINGO"):
+        cor = CORES_LETRA[letra]
+        celulas.append(f'<div style="background:{cor}; color:white; font-weight:800; '
+                       f'border-radius:0.4vw; display:flex; align-items:center; '
+                       f'justify-content:center;">{letra}</div>')
+        for num in range(i * 15 + 1, i * 15 + 16):
+            if num in marcados:
+                estilo = f"background:{cor}; color:white; font-weight:800;"
+            else:
+                estilo = "background:#f2f2f2; color:#9e9e9e;"
+            celulas.append(f'<div style="{estilo} border-radius:0.4vw; display:flex; '
+                           f'align-items:center; justify-content:center; '
+                           f'aspect-ratio:1;">{num}</div>')
+    return (
+        '<div style="display:grid; grid-template-columns:repeat(16, 1fr); gap:0.35vw; '
+        f'font-size:min(1.9vw, 34px);">{"".join(celulas)}</div>'
+    )
+
+
+def _html_ganhadores(ganhadores: dict[str, list[int]]) -> str:
+    linhas = "".join(
+        f'<div style="font-size:min(2.4vw, 40px); font-weight:700;">{tipo}: '
+        f'{" · ".join(f"Nº {n:04}" for n in numeros)}</div>'
+        for tipo, numeros in ganhadores.items() if numeros
+    )
+    return (
+        '<div style="background:#ffd600; color:#000; border-radius:1vw; padding:1vw 2vw; '
+        'margin-bottom:1.5vw; text-align:center;">'
+        f'<div style="font-size:min(4.5vw, 72px); font-weight:900;">🎉 BINGO!</div>{linhas}</div>'
+    )
+
+
+def _conferir_cartelas(sorteados: list[int]) -> tuple[dict[str, list[int]], list[tuple[int, str, list[int]]], int]:
+    """Confere só as vendidas: (ganhadores por tipo, próximos (nº, tipo, faltam), total em jogo)."""
+    ganhadores: dict[str, list[int]] = {"Cartela cheia": [], "Quina": [], "Coluna/diagonal": []}
+    proximos = []
+    cartelas, vendidas = carregar_registro()
+    for numero in sorted(vendidas):
+        card = cartelas[numero]
+        for tipo, faltam in faltantes_por_tipo(card, sorteados).items():
+            if not faltam:
+                ganhadores[tipo].append(numero)
+            elif len(faltam) <= 2:
+                proximos.append((numero, tipo, faltam))
+    proximos.sort(key=lambda p: (len(p[2]), p[0]))
+    return ganhadores, proximos, len(vendidas)
+
+
+def _render_proximos(proximos: list[tuple[int, str, list[int]]], em_jogo: int) -> None:
+    st.sidebar.divider()
+    st.sidebar.subheader("🎯 Próximos de bater")
+    if not em_jogo:
+        st.sidebar.warning("Nenhuma cartela vendida cadastrada. "
+                           "Cadastre na aba 'Cartelas Vendidas'.")
+        return
+    st.sidebar.caption(f"🎟️ {em_jogo} cartela(s) em jogo")
+    if not proximos:
+        st.sidebar.caption("Nenhuma cartela a 1 ou 2 números de ganhar.")
+    for numero, tipo, faltam in proximos:
+        rotulo = "falta" if len(faltam) == 1 else "faltam"
+        st.sidebar.markdown(f"**Nº {numero:04}** · {tipo} · {rotulo} "
+                            f"{', '.join(f'{_letra(n)} {n}' for n in faltam)}")
+
+
+def render_sorteio():
+    st.set_page_config(layout="wide")
+    _render_controles_sorteio()
+
+    sorteados = st.session_state.draw.sorteados
+    ganhadores, proximos, em_jogo = _conferir_cartelas(sorteados)
+    _render_proximos(proximos, em_jogo)
+    if any(ganhadores.values()):
+        st.markdown(_html_ganhadores(ganhadores), unsafe_allow_html=True)
+
+    col_bola, col_painel = st.columns([1, 2.6], vertical_alignment="center")
+    with col_bola:
+        st.markdown(_html_bola(sorteados), unsafe_allow_html=True)
+    with col_painel:
+        st.markdown(_html_painel(sorteados), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -495,6 +691,8 @@ def render_sorteio():
 
 if aba == "Gerar Cartelas":
     render_gerar_cartelas()
+elif aba == "Cartelas Vendidas":
+    render_cartelas_vendidas()
 elif aba == "Molde Personalizado":
     render_molde_personalizado()
 elif aba == "Lista de Prêmios":

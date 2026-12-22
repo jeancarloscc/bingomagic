@@ -2,9 +2,6 @@
 Teste básico do sistema de gerenciamento de prêmios.
 """
 from bingomagic.core.premio_manager import PremioManager, TipoPremio
-import sys
-import os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 
 def test_adicionar_premio():

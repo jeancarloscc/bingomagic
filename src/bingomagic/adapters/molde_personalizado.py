@@ -4,19 +4,14 @@ import io
 import json
 import logging
 
+import cv2
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-
-try:
-    import cv2
-    import numpy as np
-    CV2_AVAILABLE = True
-except ImportError:
-    CV2_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
 _Quadrado = dict  # {"x", "y", "width", "height", "center_x", "center_y", "area"}
-_Configuracao = dict  # {"dimensoes": {...}, "celulas": [...]}
+_Configuracao = dict  # {"celulas": [...]}
 
 
 class MoldePersonalizado:
@@ -47,24 +42,16 @@ class MoldePersonalizado:
             for linha in range(5)
             for coluna in range(5)
         ]
-        return {"dimensoes": {"largura": largura_img, "altura": altura_img}, "celulas": celulas}
-
-    def salvar_configuracao(self, configuracao: _Configuracao, caminho: str) -> None:
-        with open(caminho, "w", encoding="utf-8") as f:
-            json.dump(configuracao, f, indent=2, ensure_ascii=False)
-
-    def carregar_configuracao(self, caminho: str) -> _Configuracao:
-        with open(caminho, "r", encoding="utf-8") as f:
-            return json.load(f)
+        return {"celulas": celulas}
 
     # ------------------------------------------------------------------
     # Geração de cartela
     # ------------------------------------------------------------------
 
-    def gerar_cartela(self, molde_path: str, bingo_card, configuracao: _Configuracao,
+    def gerar_cartela(self, molde_bytes: bytes, bingo_card, configuracao: _Configuracao,
                       numero_cartela: int = 1, tamanho_fonte: int = 60) -> tuple[io.BytesIO, str]:
         """Renderiza os números sobre o molde e retorna (imagem PNG, JSON com dados)."""
-        imagem = Image.open(molde_path)
+        imagem = Image.open(io.BytesIO(molde_bytes)).convert("RGBA")
         font = ImageFont.truetype(self.font_path, tamanho_fonte)
         draw = ImageDraw.Draw(imagem)
         matriz = bingo_card.to_matrix()
@@ -84,18 +71,15 @@ class MoldePersonalizado:
                 "coordenadas": {"centro_x": celula["centro_x"], "centro_y": celula["centro_y"]},
             })
 
-        buffer = io.BytesIO()
-        imagem.save(buffer, format="PNG")
-        buffer.seek(0)
-        return buffer, json.dumps(dados_json, indent=2, ensure_ascii=False)
+        return self._imagem_para_buffer(imagem), json.dumps(dados_json, indent=2, ensure_ascii=False)
 
     # ------------------------------------------------------------------
     # Visualização
     # ------------------------------------------------------------------
 
-    def visualizar_grade(self, molde_path: str, configuracao: _Configuracao) -> io.BytesIO:
+    def visualizar_grade(self, molde_bytes: bytes, configuracao: _Configuracao) -> io.BytesIO:
         """Sobrepõe pontos vermelhos nos centros configurados (para preview)."""
-        imagem = Image.open(molde_path)
+        imagem = Image.open(io.BytesIO(molde_bytes)).convert("RGBA")
         draw = ImageDraw.Draw(imagem)
         font = ImageFont.truetype(self.font_path, 20)
 
@@ -112,7 +96,7 @@ class MoldePersonalizado:
     # Detecção automática — orquestrador
     # ------------------------------------------------------------------
 
-    def detectar_quadrados_brancos(self, imagem_path: str, min_area: int = 500,
+    def detectar_quadrados_brancos(self, molde_bytes: bytes, min_area: int = 500,
                                    max_area: int = 50000,
                                    esperado: int = 24) -> _Configuracao | None:
         """
@@ -120,10 +104,7 @@ class MoldePersonalizado:
 
         Retorna None se a quantidade detectada não bater com `esperado`.
         """
-        if not CV2_AVAILABLE:
-            raise ImportError("OpenCV não está instalado. Execute: pip install opencv-python numpy")
-
-        img = cv2.imread(imagem_path)
+        img = self._decodificar(molde_bytes)
         if img is None:
             return None
 
@@ -131,36 +112,30 @@ class MoldePersonalizado:
         quadrados = self._remover_duplicatas(quadrados)
         linhas = self._agrupar_em_linhas(quadrados)
 
-        linhas_validas = [l for l in linhas if 4 <= len(l) <= 5]
-        if len(linhas_validas) < 5:
-            logger.debug("Linhas formadas: %d | quadrados por linha: %s",
-                         len(linhas), [len(l) for l in linhas])
-            return None
-
-        linhas_validas = linhas_validas[:5]
-        total = sum(len(l) for l in linhas_validas)
-
-        if total != esperado:
-            logger.debug("Esperado %d quadrados, detectou %d", esperado, total)
+        contagens = [5, 5, 4, 5, 5] if esperado == 24 else [5] * 5
+        # Bottom-up so a detected BINGO header row above the grid is skipped.
+        for inicio in reversed(range(len(linhas) - 4)):
+            if [len(l) for l in linhas[inicio:inicio + 5]] == contagens:
+                linhas_validas = linhas[inicio:inicio + 5]
+                break
+        else:
+            logger.debug("Squares per row: %s", [len(l) for l in linhas])
             return None
 
         if esperado == 24:
             linhas_validas = self._inserir_free(linhas_validas)
 
-        return self._construir_configuracao(linhas_validas, img.shape[1], img.shape[0])
+        return self._construir_configuracao(linhas_validas)
 
-    def visualizar_deteccao(self, imagem_path: str, min_area: int = 500,
+    def visualizar_deteccao(self, molde_bytes: bytes, min_area: int = 500,
                             max_area: int = 50000,
                             esperado: int = 24) -> tuple[io.BytesIO | None, _Configuracao | None]:
         """Retorna preview com pontos verdes sobre os quadrados detectados."""
-        if not CV2_AVAILABLE:
-            raise ImportError("OpenCV não está instalado. Execute: pip install opencv-python numpy")
-
-        configuracao = self.detectar_quadrados_brancos(imagem_path, min_area, max_area, esperado)
+        configuracao = self.detectar_quadrados_brancos(molde_bytes, min_area, max_area, esperado)
         if configuracao is None:
             return None, None
 
-        img = cv2.imread(imagem_path)
+        img = self._decodificar(molde_bytes)
         for celula in configuracao["celulas"]:
             x, y = celula["centro_x"], celula["centro_y"]
             cv2.circle(img, (x, y), 8, (0, 255, 0), -1)
@@ -241,21 +216,15 @@ class MoldePersonalizado:
         return linhas
 
     def _inserir_free(self, linhas: list[list[_Quadrado]]) -> list[list[_Quadrado]]:
-        """Insere uma célula FREE sintética na posição N da linha do meio."""
+        """Insere o centro do FREE na posição N da linha do meio (que tem 4 quadrados)."""
         linha_meio = linhas[2]
-        if len(linha_meio) == 4:
-            x_free = (linha_meio[1]["center_x"] + linha_meio[2]["center_x"]) // 2
-            y_free = linha_meio[1]["center_y"]
-            linha_meio.insert(2, {
-                "x": x_free - 50, "y": y_free - 50,
-                "width": 100, "height": 100,
-                "center_x": x_free, "center_y": y_free,
-                "area": 10000, "is_free": True,
-            })
+        linha_meio.insert(2, {
+            "center_x": (linha_meio[1]["center_x"] + linha_meio[2]["center_x"]) // 2,
+            "center_y": linha_meio[1]["center_y"],
+        })
         return linhas
 
-    def _construir_configuracao(self, linhas: list[list[_Quadrado]],
-                                 largura: int, altura: int) -> _Configuracao:
+    def _construir_configuracao(self, linhas: list[list[_Quadrado]]) -> _Configuracao:
         """Converte linhas de quadrados detectados em dicionário de configuração."""
         celulas = [
             {
@@ -264,16 +233,19 @@ class MoldePersonalizado:
                 "coluna_bingo": "BINGO"[j],
                 "centro_x": quadrado["center_x"],
                 "centro_y": quadrado["center_y"],
-                **({"is_free": True} if i == 2 and j == 2 else {}),
             }
             for i, linha in enumerate(linhas)
             for j, quadrado in enumerate(linha)
         ]
-        return {"dimensoes": {"largura": largura, "altura": altura}, "celulas": celulas}
+        return {"celulas": celulas}
 
     # ------------------------------------------------------------------
     # Utilitário
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _decodificar(molde_bytes: bytes):
+        return cv2.imdecode(np.frombuffer(molde_bytes, np.uint8), cv2.IMREAD_COLOR)
 
     @staticmethod
     def _posicao_centralizada(draw: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFont,

@@ -15,24 +15,19 @@ class BingoCard:
     columns: dict[str, list[int]] = field(default_factory=dict)
     tem_free: bool = True
 
-    def to_matrix(self) -> list[list[str]]:
-        """Converte as colunas em matriz 5×5 de strings formatadas."""
-        return [
-            [self._valor_celula(col, linha) for col in "BINGO"]
-            for linha in range(5)
-        ]
+    def grade(self) -> list[list[int | None]]:
+        """Matriz 5×5 (linha a linha) com os números da cartela; None no FREE central."""
+        colunas: list[list[int | None]] = []
+        for letra in "BINGO":
+            numeros: list[int | None] = list(self.columns[letra])
+            if letra == "N" and self.tem_free:
+                numeros.insert(2, None)
+            colunas.append(numeros)
+        return [list(linha) for linha in zip(*colunas)]
 
-    def _valor_celula(self, coluna: str, linha: int) -> str:
-        """Retorna o valor formatado de uma célula, ou espaço para o FREE central."""
-        numeros = self.columns[coluna]
-        if coluna == "N" and self.tem_free:
-            if linha == 2:
-                return "  "
-            indice = linha if linha < 2 else linha - 1
-            return f"{numeros[indice]:02}"
-        if linha < len(numeros):
-            return f"{numeros[linha]:02}"
-        return "  "
+    def to_matrix(self) -> list[list[str]]:
+        """Matriz 5×5 de strings formatadas, com espaços no FREE central."""
+        return [["  " if n is None else f"{n:02}" for n in linha] for linha in self.grade()]
 
 
 class BingoGenerator:

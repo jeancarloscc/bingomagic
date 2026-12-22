@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from io import BytesIO
 from typing import NamedTuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-from core.premio_manager import Premio
+from bingomagic.core.premio_manager import Premio
 
 
 @dataclass(frozen=True)
@@ -36,7 +35,8 @@ class PremioCardGenerator:
     A4_HEIGHT = 3508
 
     LIST_WIDTH = 1150
-    LIST_HEIGHT = 1580
+    # 3 rows must fit the A4 height: (3508 - 2*50 - 2*30) // 3 = 1116.
+    LIST_HEIGHT = 1116
 
     MARGIN_X = 50
     MARGIN_Y = 50
@@ -45,29 +45,21 @@ class PremioCardGenerator:
 
     def __init__(self, font_path: str) -> None:
         self.font_path = font_path
-        self._font_disponivel = os.path.exists(font_path)
 
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
 
-    def gerar_pdf_premios(self, premios: list[Premio], evento: EventoInfo,
-                          copias_por_lista: int = 1) -> BytesIO:
-        """Gera um PDF A4 com até 6 cópias da lista de prêmios."""
+    def gerar_premios(self, premios: list[Premio], evento: EventoInfo,
+                      copias_por_lista: int = 6) -> tuple[BytesIO, BytesIO]:
+        """Monta a página A4 com até 6 cópias da lista e a devolve como (PDF, PNG para preview)."""
         pagina = self._montar_pagina(premios, evento, copias_por_lista)
-        output = BytesIO()
-        pagina.save(output, format="PDF", resolution=300.0)
-        output.seek(0)
-        return output
-
-    def gerar_imagens_premios(self, premios: list[Premio], evento: EventoInfo,
-                              copias_por_lista: int = 6) -> list[BytesIO]:
-        """Gera uma imagem PNG da página A4 com as listas de prêmios."""
-        pagina = self._montar_pagina(premios, evento, copias_por_lista)
-        output = BytesIO()
-        pagina.save(output, format="PNG")
-        output.seek(0)
-        return [output]
+        pdf, png = BytesIO(), BytesIO()
+        pagina.save(pdf, format="PDF", resolution=300.0)
+        pagina.save(png, format="PNG")
+        pdf.seek(0)
+        png.seek(0)
+        return pdf, png
 
     # ------------------------------------------------------------------
     # Montagem de página
@@ -113,12 +105,7 @@ class PremioCardGenerator:
 
     def _carregar_fontes(self) -> _FontSet:
         def font(tamanho: int) -> ImageFont.FreeTypeFont:
-            if self._font_disponivel:
-                try:
-                    return ImageFont.truetype(self.font_path, tamanho)
-                except (OSError, IOError):
-                    pass
-            return ImageFont.load_default()
+            return ImageFont.truetype(self.font_path, tamanho)
 
         return _FontSet(
             titulo=font(65),
@@ -170,7 +157,10 @@ class PremioCardGenerator:
         col_width = (self.LIST_WIDTH - 60) // 2
         row_height = 115
 
-        for idx, premio in enumerate(premios[:10]):
+        max_premios = (self.LIST_HEIGHT - y_inicio) // row_height * 2
+        if len(premios) > max_premios:
+            raise ValueError(f"A lista comporta no máximo {max_premios} prêmios")
+        for idx, premio in enumerate(premios):
             col = idx % 2
             row = idx // 2
             cell_x = 20 + col * (col_width + 20)
@@ -204,11 +194,8 @@ class PremioCardGenerator:
 
         for palavra in palavras:
             candidato = " ".join(linha_atual + [palavra])
-            try:
-                bbox = font.getbbox(candidato)
-                largura = bbox[2] - bbox[0]
-            except Exception:
-                largura = len(candidato) * 8
+            bbox = font.getbbox(candidato)
+            largura = bbox[2] - bbox[0]
 
             if largura <= largura_maxima:
                 linha_atual.append(palavra)

@@ -19,9 +19,6 @@ class Premio:
     tipo: str
     ordem: int = 0
 
-    def __str__(self) -> str:
-        return f"{self.tipo}: {self.descricao}"
-
 
 class PremioManager:
     """Gerencia a lista ordenada de prêmios de um evento de bingo."""

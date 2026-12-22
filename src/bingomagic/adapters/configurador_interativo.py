@@ -1,115 +1,42 @@
-import streamlit as st
 from PIL import Image, ImageDraw, ImageFont
-import json
 import io
 
 
 class ConfiguradorInterativo:
-    """Permite ao usuário configurar interativamente as posições dos números."""
+    """Monta a configuração do molde a partir das coordenadas informadas pelo usuário."""
 
     def __init__(self, font_path: str):
         self.font_path = font_path
 
-    def criar_interface_cliques(self, imagem_path: str):
-        """
-        Cria uma interface onde o usuário clica nos 25 pontos do molde.
-        Retorna a configuração com as coordenadas.
-        """
-        img = Image.open(imagem_path)
-
-        if 'pontos_clicados' not in st.session_state:
-            st.session_state.pontos_clicados = []
-
-        st.markdown("""
-        ### 📍 Instruções:
-        1. Clique no **centro** de cada um dos 25 quadrados
-        2. Clique na ordem: **linha por linha, da esquerda para direita**
-        3. Comece pela linha superior (B, I, N, G, O)
-        4. O sistema marcará cada clique com um número
-        5. Você pode limpar e recomeçar se errar
-        """)
-
-        total_pontos = len(st.session_state.pontos_clicados)
-        st.progress(total_pontos / 25)
-        st.write(f"**Pontos marcados: {total_pontos}/25**")
-
-        if total_pontos < 25:
-            st.info(f"👆 Clique no quadrado número {total_pontos + 1}")
-        else:
-            st.success("✅ Todos os 25 pontos foram marcados!")
-
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            if st.button("🗑️ Limpar Tudo"):
-                st.session_state.pontos_clicados = []
-                st.rerun()
-        with col2:
-            if st.button("⬅️ Desfazer Último") and st.session_state.pontos_clicados:
-                st.session_state.pontos_clicados.pop()
-                st.rerun()
-        with col3:
-            concluir = st.button("✅ Concluir", disabled=(total_pontos != 25))
-
-        if concluir and total_pontos == 25:
-            return self._criar_configuracao_dos_pontos(
-                st.session_state.pontos_clicados, img.width, img.height)
-
-        return None
-
-    def _criar_configuracao_dos_pontos(self, pontos, largura, altura):
-        """Cria a configuração a partir dos pontos clicados."""
-        configuracao = {
-            "dimensoes": {"largura": largura, "altura": altura},
-            "celulas": []
-        }
-
-        total_pontos = len(pontos)
-        tem_free = (total_pontos == 24)
-        ponto_idx = 0
+    def _criar_configuracao_dos_pontos(self, pontos):
+        """Cria a configuração a partir dos pontos (24 com FREE no centro, ou 25)."""
+        tem_free = len(pontos) == 24
+        restantes = iter(pontos)
+        celulas = []
 
         for i in range(25):
-            linha = i // 5
-            coluna = i % 5
-
+            linha, coluna = i // 5, i % 5
             if tem_free and linha == 2 and coluna == 2:
-                if ponto_idx >= 12:
-                    x_free = (pontos[11][0] + pontos[12][0]) // 2
-                    y_free = pontos[11][1]
-                else:
-                    x_free = largura // 2
-                    y_free = altura // 2
-
-                configuracao["celulas"].append({
-                    "linha": linha,
-                    "coluna": coluna,
-                    "coluna_bingo": "BINGO"[coluna],
-                    "centro_x": int(x_free),
-                    "centro_y": int(y_free),
-                    "is_free": True
-                })
+                # FREE sits between the two points around the center of the middle row.
+                x = (pontos[11][0] + pontos[12][0]) // 2
+                y = pontos[11][1]
             else:
-                if ponto_idx < len(pontos):
-                    x, y = pontos[ponto_idx]
-                    configuracao["celulas"].append({
-                        "linha": linha,
-                        "coluna": coluna,
-                        "coluna_bingo": "BINGO"[coluna],
-                        "centro_x": int(x),
-                        "centro_y": int(y)
-                    })
-                    ponto_idx += 1
+                x, y = next(restantes)
+            celulas.append({
+                "linha": linha,
+                "coluna": coluna,
+                "coluna_bingo": "BINGO"[coluna],
+                "centro_x": int(x),
+                "centro_y": int(y),
+            })
 
-        return configuracao
+        return {"celulas": celulas}
 
-    def desenhar_pontos_marcados(self, imagem_path: str, pontos):
+    def desenhar_pontos_marcados(self, molde_bytes: bytes, pontos):
         """Desenha os pontos marcados sobre a imagem para visualização."""
-        img = Image.open(imagem_path)
+        img = Image.open(io.BytesIO(molde_bytes)).convert("RGBA")
         draw = ImageDraw.Draw(img)
-
-        try:
-            font = ImageFont.truetype(self.font_path, 20)
-        except (OSError, IOError):
-            font = ImageFont.load_default()
+        font = ImageFont.truetype(self.font_path, 20)
 
         for i, (x, y) in enumerate(pontos):
             raio = 10
@@ -127,14 +54,3 @@ class ConfiguradorInterativo:
         img.save(buffer, format="PNG")
         buffer.seek(0)
         return buffer
-
-    def exportar_configuracao(self, configuracao):
-        """Exporta a configuração para JSON."""
-        return json.dumps(configuracao, indent=2, ensure_ascii=False)
-
-    def importar_configuracao(self, json_str):
-        """Importa uma configuração de JSON."""
-        try:
-            return json.loads(json_str)
-        except (json.JSONDecodeError, ValueError):
-            return None
