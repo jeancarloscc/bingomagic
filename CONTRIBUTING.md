@@ -6,7 +6,7 @@ Obrigado por considerar contribuir com o BingoMagic! 🎉
 
 ### Reportando Bugs
 
-Se você encontrou um bug, abra uma [issue](https://github.com/jeancarloscc/bingomagic/issues) incluindo:
+Se você encontrou um bug, abra uma [issue](https://github.com/jeancarloscc/bingomagic/issues) usando o template **Reportar bug**, incluindo:
 
 - **Descrição clara** do problema
 - **Passos para reproduzir** o bug
@@ -31,30 +31,37 @@ Sugestões de novas funcionalidades são bem-vindas! Abra uma issue com:
    cd bingomagic
    ```
 
-3. **Crie uma branch** para sua feature:
+3. **Instale o projeto** (o pacote `bingomagic` precisa estar instalado para o app e os testes):
+   ```bash
+   poetry install        # ou: pip install -e .
+   ```
+
+4. **Crie uma branch** para sua feature:
    ```bash
    git checkout -b feature/minha-nova-feature
    ```
 
-4. **Faça suas mudanças** seguindo os padrões do projeto
+5. **Faça suas mudanças** seguindo os padrões do projeto
 
-5. **Teste** suas mudanças:
+6. **Teste** suas mudanças:
    ```bash
-   python tests/test_premio_manager.py
-   streamlit run src/bingomagic/app.py
+   poetry run python tests/test_bingo_draw.py
+   poetry run python tests/test_molde_personalizado.py
+   poetry run python tests/test_premio_manager.py
+   poetry run streamlit run src/bingomagic/app.py
    ```
 
-6. **Commit** suas mudanças:
+7. **Commit** suas mudanças:
    ```bash
    git commit -m "feat: adiciona nova funcionalidade X"
    ```
 
-7. **Push** para seu fork:
+8. **Push** para seu fork:
    ```bash
    git push origin feature/minha-nova-feature
    ```
 
-8. Abra um **Pull Request** no repositório original
+9. Abra um **Pull Request** no repositório original, preenchendo o [template de PR](.github/PULL_REQUEST_TEMPLATE.md)
 
 ## Padrões de Código
 
@@ -67,7 +74,7 @@ Sugestões de novas funcionalidades são bem-vindas! Abra uma issue com:
 
 ### Commits
 
-Use mensagens de commit seguindo o padrão:
+Use mensagens de commit no padrão [Conventional Commits](https://www.conventionalcommits.org/pt-br/), em português (os commits antigos do histórico ainda não seguem esse padrão):
 
 - `feat:` - Nova funcionalidade
 - `fix:` - Correção de bug
@@ -103,7 +110,16 @@ bingomagic/
 
 ## Testes
 
+Os testes ficam em `tests/` e usam funções `test_*` com `assert`. Cada arquivo também roda direto com `python` (o `pytest` não está nas dependências):
+
+```bash
+poetry run python tests/test_bingo_draw.py
+poetry run python tests/test_molde_personalizado.py
+poetry run python tests/test_premio_manager.py
+```
+
 - Adicione testes para novas funcionalidades
+- Coloque a lógica testável em `core/` ou `adapters/`: importar `app.py` executa a interface do Streamlit
 - Certifique-se de que todos os testes passam antes de fazer PR
 - Use nomes descritivos para funções de teste
 
