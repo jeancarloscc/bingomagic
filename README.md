@@ -20,13 +20,12 @@
 > Aplicação web completa para geração de cartelas de bingo, gerenciamento de sorteios e criação de listas de prêmios profissionais. Desenvolvida com Python e Streamlit, oferece interface intuitiva para organização de eventos de bingo.
 
 ### Principais Recursos
-- 🎴 **Geração de Cartelas**: Cartelas simples numeradas, com PDF de 4 por folha A4, ou com o seu próprio molde
+- 🎴 **Geração de Cartelas**: Cartelas numeradas, simples ou com o seu próprio molde, em PDF com 4 por folha A4
 - 🎟️ **Cartelas Vendidas**: Só as cartelas pagas entram na conferência do sorteio
 - 🎲 **Sorteio para Telão**: Número atual em destaque, painel dos 75 números e aviso de ganhadores
 - 🏆 **Lista de Prêmios**: Gere PDFs profissionais de listas de prêmios
 - 🎨 **Personalização Total**: Upload de moldes próprios com detecção automática
 - 📱 **Interface Moderna**: Design responsivo e fácil de usar
-- 📄 **Múltiplos Formatos**: Export em PNG, PDF e JSON
 
 ---
 
@@ -66,7 +65,7 @@ pip install -e .
 streamlit run src/bingomagic/app.py
 ```
 
-A aplicação abrirá automaticamente em `http://localhost:8501`
+A aplicação abrirá automaticamente em `http://localhost:8501`. Rode o comando na pasta do projeto: é o `.streamlit/config.toml` dela que impede o acesso de outros aparelhos da rede (o app não tem senha).
 
 ---
 
@@ -76,9 +75,10 @@ A aplicação abrirá automaticamente em `http://localhost:8501`
 - Desenha cartelas simples: título B I N G O, grade 5×5 e FREE no centro
 - Escolha a quantidade (1-50 cartelas) e o tamanho da fonte dos números
 - Cada cartela recebe um número (`Nº 0001`, `Nº 0002`…) que continua entre gerações
-- Download de todas de uma vez em PDF (4 cartelas por folha A4, 300 DPI) ou de cada uma em PNG
+- Download de todas de uma vez em PDF (4 cartelas por folha A4, 300 DPI), com prévia da primeira
 - As cartelas geradas ficam registradas em `cartelas.json` para a conferência no sorteio
-- **Limpar registro** apaga as cartelas geradas e vendidas (use ao começar um evento novo)
+- **Reimprimir cartelas**: gera de novo o PDF de cartelas já registradas, pelo Nº (até 50 por vez)
+- **Limpar registro** apaga as cartelas geradas e vendidas, os números sorteados e os prêmios encerrados (use ao começar um evento novo)
 
 ### 2️⃣ Cartelas Vendidas
 - Cadastre os Nº das cartelas pagas: um número, uma lista ou intervalos (`1-20, 25, 30`)
@@ -89,17 +89,20 @@ A aplicação abrirá automaticamente em `http://localhost:8501`
 ### 3️⃣ Molde Personalizado
 - Upload de moldes (PNG/JPG)
 - Suporte para 24 quadrados (centro FREE) ou 25 quadrados
-- Três modos de configuração: Clique Interativo, Detecção Automática, Grade Manual
+- Posição dos números por Detecção Automática ou Grade Manual (você ajusta as bordas da grade)
 - Preview em tempo real
-- Export em PNG e JSON
-- As cartelas deste modo não são registradas para a conferência do sorteio
+- Download em PDF, com 4 cartelas por folha A4
+- O Nº da cartela é impresso no canto inferior direito e, se você marcar a opção, também em outro lugar (ex.: na parte que fica com o jogador, quando há canhoto)
+- As cartelas entram no mesmo registro e numeração das simples, e valem no sorteio depois de vendidas
+- **Reimprimir cartelas** usa o desenho simples, com os mesmos números: guarde o PDF do molde
 - Veja os [requisitos do molde](#requisitos-de-moldes-personalizados)
 
 ### 4️⃣ Lista de Prêmios 🏆
 - Adicione prêmios com tipo e descrição
 - Remova prêmios individualmente ou limpe a lista
+- A lista fica gravada em `premios.json` e é mantida ao recarregar a página
 - Geração de PDF (até 6 cópias da lista por página A4)
-- Até 14 prêmios por lista
+- Até 14 prêmios por lista; se um texto não couber, o app avisa em vez de cortar
 - Preview antes de imprimir
 
 ### 5️⃣ Sorteio
@@ -109,15 +112,19 @@ Feito para exibir num telão, com os números tirados de um globo físico.
 - Último número sorteado em destaque, com a letra (ex.: **N 42**)
 - Painel com os 75 números: os sorteados acesos na cor da coluna
 - Contador (ex.: `13 de 75`)
-- Faixa **🎉 BINGO!** com o Nº das cartelas ganhadoras, por tipo: Cartela cheia, Quina (linha) e Coluna/diagonal
+- Faixa **🎉 BINGO!** com o Nº das cartelas ganhadoras, por tipo: Cartela cheia, Quina (linha), Coluna/diagonal e Quatro cantos
 
 **Na barra lateral (operador):**
 - Campo para digitar o número que saiu (aceita só 1-75 e recusa repetidos)
 - Desfazer o último número
-- Reiniciar o sorteio, com confirmação
+- **Conferir cartela**: mostra no telão a cartela do Nº informado, com os números marcados, o que falta para cada prêmio e um aviso se ela não foi vendida
+- Reiniciar o sorteio, com confirmação (também reabre os prêmios encerrados)
+- **Encerrar prêmio**: depois da entrega, o tipo sai do aviso de BINGO e dos próximos de bater; dá para reabrir
 - **Próximos de bater**: cartelas vendidas a 1 ou 2 números de ganhar, com os números que faltam
 
-> Os números sorteados ficam na sessão do navegador: recarregar a página (F5) reinicia o sorteio. O registro de cartelas (`cartelas.json`) é mantido.
+> Os números sorteados ficam gravados em `sorteio.json`: recarregar a página (F5) mantém o sorteio.
+>
+> **Telão em outra janela:** abra o app em uma segunda janela, na aba Sorteio, e recolha a barra lateral. Ela acompanha a janela do operador a cada 2 segundos.
 
 ---
 
@@ -133,7 +140,6 @@ bingomagic/
 │       ├── adapters/                # Adaptadores externos
 │       │   ├── image_generator.py   # Geração de imagens
 │       │   ├── molde_personalizado.py
-│       │   ├── configurador_interativo.py
 │       │   └── premio_card_generator.py
 │       ├── assets/
 │       │   ├── fonts/               # Fontes
@@ -142,12 +148,16 @@ bingomagic/
 │       └── app.py                   # Aplicação Streamlit
 ├── tests/
 │   ├── test_bingo_draw.py           # Testes do sorteio e da conferência
-│   ├── test_molde_personalizado.py  # Testes da detecção automática de molde
-│   ├── test_premio_manager.py       # Testes do gerenciador de prêmios
-│   └── gerar_exemplo_premios.py     # Script de exemplo
-├── docs/
+│   ├── test_molde_personalizado.py  # Testes do molde personalizado
+│   ├── test_app.py                  # Testes do app com o Streamlit simulado
+│   └── test_premio_manager.py       # Testes do gerenciador de prêmios
+├── .streamlit/config.toml           # Aceita só conexões do próprio computador
 ├── .github/                         # Templates de PR e issue
 ├── cartelas.json                    # Registro de cartelas (gerado pelo app, ignorado pelo Git)
+├── sorteio.json                     # Números sorteados (idem)
+├── encerrados.json                  # Prêmios já entregues no sorteio (idem)
+├── conferencia.json                 # Cartela em conferência no telão (idem)
+├── premios.json                     # Lista de prêmios (idem)
 ├── .gitignore
 ├── pyproject.toml                   # Dependências
 ├── poetry.lock
@@ -197,7 +207,7 @@ Para qualquer modo:
 - Uma única grade de 5 colunas × 5 linhas (24 quadrados com FREE no centro, ou 25)
 - Interior dos quadrados claro, porque os números são escritos em preto
 - Grade em pé, com as colunas B‑I‑N‑G‑O da esquerda para a direita: a coluna mais à esquerda sempre recebe os números de 1 a 15
-- A grade pode ficar em qualquer posição da imagem (exceto no modo Grade Manual, que assume a grade no centro)
+- A grade pode ficar em qualquer posição da imagem 
 
 Para a **Detecção Automática**:
 - Quadrados com borda escura bem definida
@@ -207,7 +217,7 @@ Para a **Detecção Automática**:
 - No modo 24, o centro não pode ser detectado como quadrado (sem borda, ou com um logo por cima)
 - Um cabeçalho B I N G O em caixas acima da grade é ignorado
 
-Se a detecção falhar, use o **Clique Interativo**: informe as coordenadas X,Y do centro de cada quadrado, linha por linha (no modo 24, pule o centro).
+Se a detecção falhar, use a **Grade Manual**: ajuste as bordas da grade até os números do exemplo caírem no centro dos quadrados. Ela supõe quadrados do mesmo tamanho e com espaços iguais.
 
 O arquivo [`src/bingomagic/assets/moldes/molde1.png`](src/bingomagic/assets/moldes/molde1.png) é um molde de exemplo que funciona com a Detecção Automática no modo 24.
 
@@ -219,11 +229,14 @@ Os testes importam o pacote `bingomagic`, então rode-os depois da [instalação
 # Sorteio, conferência das cartelas e leitura dos Nº vendidos
 poetry run python tests/test_bingo_draw.py
 
-# Detecção automática de quadrados do molde
+# Molde personalizado
 poetry run python tests/test_molde_personalizado.py
 
 # Gerenciador de prêmios
 poetry run python tests/test_premio_manager.py
+
+# App completo, com o Streamlit simulado
+poetry run python tests/test_app.py
 ```
 
 ---

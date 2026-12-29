@@ -18,6 +18,7 @@
 - [ ] `poetry run python tests/test_bingo_draw.py` passa
 - [ ] `poetry run python tests/test_molde_personalizado.py` passa
 - [ ] `poetry run python tests/test_premio_manager.py` passa
+- [ ] `poetry run python tests/test_app.py` passa
 - [ ] Testei a aba afetada no app
 - [ ] README e CHANGELOG atualizados, se a mudança altera o uso do app
 - [ ] Sem mudanças incompatíveis (ou descritas acima)

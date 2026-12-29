@@ -5,6 +5,44 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### ✨ Adicionado
+
+- Reimpressão em PDF de cartelas já registradas, pelo Nº
+- Conferência de cartela pelo Nº na aba Sorteio, com aviso se ela não foi vendida
+- Encerramento de prêmios no sorteio: o tipo entregue sai do aviso de BINGO e dos próximos de bater
+- Conferência de Quatro cantos
+- Cartelas do Molde Personalizado entram no registro, com Nº impresso (em até dois lugares) e PDF de 4 por folha, e valem no sorteio
+- `tests/test_app.py`: testes do app com o Streamlit simulado
+
+### 🔧 Modificado
+
+- Os números sorteados ficam gravados em `sorteio.json` e são mantidos ao recarregar a página
+- A lista de prêmios fica gravada em `premios.json` e é mantida ao recarregar a página
+- **Limpar registro** também apaga os números sorteados e os prêmios encerrados
+- Os arquivos de dados são gravados por troca de arquivo, para não corromper se o computador desligar
+- O app só aceita conexões do próprio computador (`.streamlit/config.toml`)
+- O telão aberto em outra janela acompanha o sorteio e a conferência sozinho
+- Os tipos de prêmio são os mesmos que o sorteio confere, mais "Personalizado"
+- Molde Personalizado: a detecção é automática ao enviar a imagem, a Grade Manual tem bordas ajustáveis e um exemplo mostra o resultado antes de gerar
+- **Incompatível:** `MoldePersonalizado` recebe a imagem aberta por `abrir` e usa uma lista de 25 centros no lugar do dicionário de células
+- A geração mostra a prévia só da primeira cartela
+
+### 🐛 Corrigido
+
+- A lista de prêmios cortava descrições e títulos longos sem avisar
+- Um intervalo enorme no Nº das cartelas (ex.: `1-5000000`) podia travar o app
+- Fotos giradas usadas como molde ficavam com os números fora do lugar
+
+### 🗑️ Removido
+
+- Download de cada cartela simples em PNG (use Reimprimir cartelas)
+- Clique Interativo, editor de JSON e downloads em PNG e JSON do Molde Personalizado
+- `ConfiguradorInterativo`
+- `BingoDraw.sortear_numero`, sem uso no app
+- `docs/README.md` e `tests/gerar_exemplo_premios.py`
+
 ## [3.0.0] - 2026-12-22
 
 ### ✨ Adicionado

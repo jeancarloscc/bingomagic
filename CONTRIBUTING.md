@@ -48,6 +48,7 @@ Sugestões de novas funcionalidades são bem-vindas! Abra uma issue com:
    poetry run python tests/test_bingo_draw.py
    poetry run python tests/test_molde_personalizado.py
    poetry run python tests/test_premio_manager.py
+   poetry run python tests/test_app.py
    poetry run streamlit run src/bingomagic/app.py
    ```
 
@@ -116,10 +117,11 @@ Os testes ficam em `tests/` e usam funções `test_*` com `assert`. Cada arquivo
 poetry run python tests/test_bingo_draw.py
 poetry run python tests/test_molde_personalizado.py
 poetry run python tests/test_premio_manager.py
+poetry run python tests/test_app.py
 ```
 
 - Adicione testes para novas funcionalidades
-- Coloque a lógica testável em `core/` ou `adapters/`: importar `app.py` executa a interface do Streamlit
+- Coloque a lógica testável em `core/` ou `adapters/`: importar `app.py` executa a interface do Streamlit (para testar as telas, use o `AppTest`, como em `tests/test_app.py`)
 - Certifique-se de que todos os testes passam antes de fazer PR
 - Use nomes descritivos para funções de teste
 
