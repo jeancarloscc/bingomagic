@@ -3,13 +3,11 @@ from enum import Enum
 
 
 class TipoPremio(Enum):
-    QUINTA = "Quinta"
+    # Same names faltantes_por_tipo uses, so the printed prize matches the announced one.
+    CARTELA_CHEIA = "Cartela cheia"
     QUINA = "Quina"
-    CARTELA_CHEIA = "Cartela Cheia"
-    DIAGONAL = "Diagonal"
-    LINHA = "Linha"
-    COLUNA = "Coluna"
-    QUATRO_CANTOS = "Quatro Cantos"
+    COLUNA_DIAGONAL = "Coluna/diagonal"
+    QUATRO_CANTOS = "Quatro cantos"
     PERSONALIZADO = "Personalizado"
 
 

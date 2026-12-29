@@ -1,4 +1,4 @@
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 import io
 
 from bingomagic.core.bingo_generator import BingoCard
@@ -66,8 +66,9 @@ class ImageGenerator:
             pagina = Image.new("RGB", (largura_a4, altura_a4), "white")
             for posicao, buffer in enumerate(cartelas[inicio:inicio + 4]):
                 # st.image may already have read the buffer; reopen from its bytes.
-                cartela = Image.open(io.BytesIO(buffer.getvalue()))
-                cartela.thumbnail((largura_vaga, altura_vaga))
+                # contain also enlarges, so a small custom mold still fills its slot.
+                cartela = ImageOps.contain(Image.open(io.BytesIO(buffer.getvalue())),
+                                           (largura_vaga, altura_vaga))
                 coluna, linha = posicao % 2, posicao // 2
                 x = margem + coluna * (largura_vaga + margem) + (largura_vaga - cartela.width) // 2
                 y = margem + linha * (altura_vaga + margem) + (altura_vaga - cartela.height) // 2

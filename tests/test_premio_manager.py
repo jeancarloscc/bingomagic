@@ -8,7 +8,7 @@ def test_adicionar_premio():
     manager = PremioManager()
 
     # Adiciona alguns prêmios
-    manager.adicionar_premio("Cesta Básica", TipoPremio.QUINTA.value)
+    manager.adicionar_premio("Cesta Básica", TipoPremio.QUATRO_CANTOS.value)
     manager.adicionar_premio("R$ 100,00", TipoPremio.QUINA.value)
     manager.adicionar_premio("Panela Elétrica", TipoPremio.CARTELA_CHEIA.value)
 
@@ -19,7 +19,7 @@ def test_adicionar_premio():
 def test_remover_premio():
     manager = PremioManager()
 
-    manager.adicionar_premio("Prêmio 1", TipoPremio.QUINTA.value)
+    manager.adicionar_premio("Prêmio 1", TipoPremio.QUATRO_CANTOS.value)
     manager.adicionar_premio("Prêmio 2", TipoPremio.QUINA.value)
     manager.adicionar_premio("Prêmio 3", TipoPremio.CARTELA_CHEIA.value)
 
@@ -37,7 +37,7 @@ def test_remover_premio():
 def test_limpar_premios():
     manager = PremioManager()
 
-    manager.adicionar_premio("Prêmio 1", TipoPremio.QUINTA.value)
+    manager.adicionar_premio("Prêmio 1", TipoPremio.QUATRO_CANTOS.value)
     manager.adicionar_premio("Prêmio 2", TipoPremio.QUINA.value)
 
     manager.limpar_premios()

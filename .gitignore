@@ -171,6 +171,10 @@ poetry.toml
 pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
-# BingoMagic: dados locais do evento (cartelas geradas/vendidas e números sorteados)
+# BingoMagic: dados locais do evento (cartelas geradas/vendidas, números sorteados e prêmios)
 cartelas.json
 sorteio.json
+encerrados.json
+conferencia.json
+premios.json
+*.json.tmp

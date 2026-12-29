@@ -1,262 +1,115 @@
-from __future__ import annotations
-
 import io
-import json
-import logging
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-logger = logging.getLogger(__name__)
+from bingomagic.core.bingo_generator import BingoCard
 
-_Quadrado = dict  # {"x", "y", "width", "height", "center_x", "center_y", "area"}
-_Configuracao = dict  # {"celulas": [...]}
+Ponto = tuple[int, int]
 
 
 class MoldePersonalizado:
-    """Gerencia moldes personalizados de bingo com configuração manual ou automática."""
+    """Escreve cartelas sobre um molde. As posições são 25 centros (x, y), linha a linha."""
 
     def __init__(self, font_path: str) -> None:
         self.font_path = font_path
 
-    # ------------------------------------------------------------------
-    # Configuração de grade
-    # ------------------------------------------------------------------
+    def abrir(self, arquivo) -> Image.Image:
+        """Abre o molde em RGB, em pé e com fundo branco. Lança OSError se não for uma imagem."""
+        # Phone photos store the rotation apart from the pixels.
+        imagem = ImageOps.exif_transpose(Image.open(arquivo)).convert("RGBA")
+        fundo = Image.new("RGB", imagem.size, "white")
+        fundo.paste(imagem, mask=imagem)
+        return fundo
 
-    def criar_configuracao_padrao(self, largura_img: int, altura_img: int) -> _Configuracao:
-        """Cria uma grade uniforme 5×5 centralizada sobre o molde."""
-        margem_x = largura_img * 0.15
-        margem_y = altura_img * 0.15
-        espaco_x = (largura_img - 2 * margem_x) / 5
-        espaco_y = (altura_img - 2 * margem_y) / 5
+    def gerar_cartela(self, molde: Image.Image, bingo_card: BingoCard, centros: list[Ponto],
+                      numero_cartela: int, tamanho_fonte: int,
+                      segundo_numero: Ponto | None) -> io.BytesIO:
+        """Escreve os números e o Nº da cartela sobre o molde e retorna o PNG.
 
-        celulas = [
-            {
-                "linha": linha,
-                "coluna": coluna,
-                "coluna_bingo": "BINGO"[coluna],
-                "centro_x": int(margem_x + coluna * espaco_x + espaco_x / 2),
-                "centro_y": int(margem_y + linha * espaco_y + espaco_y / 2),
-            }
+        O Nº sai no canto inferior direito e, se informado, também centrado em `segundo_numero`.
+        """
+        imagem = molde.copy()
+        draw = ImageDraw.Draw(imagem)
+        fonte = ImageFont.truetype(self.font_path, tamanho_fonte)
+        valores = [valor for linha in bingo_card.to_matrix() for valor in linha]
+        for centro, valor in zip(centros, valores):
+            draw.text(centro, valor, fill="black", font=fonte, anchor="mm")
+
+        # The white outline keeps the number readable over any artwork.
+        fonte_numero = ImageFont.truetype(self.font_path, max(20, imagem.height // 35))
+        posicoes = [((imagem.width * 0.97, imagem.height * 0.98), "rb")]
+        if segundo_numero:
+            posicoes.append((segundo_numero, "mm"))
+        for posicao, ancora in posicoes:
+            draw.text(posicao, f"Nº {numero_cartela:04}", fill="black", font=fonte_numero,
+                      anchor=ancora, stroke_width=3, stroke_fill="white")
+
+        buffer = io.BytesIO()
+        imagem.save(buffer, format="PNG", compress_level=1)  # 3x faster on a detailed mold
+        buffer.seek(0)
+        return buffer
+
+    def grade_uniforme(self, molde: Image.Image, largura: tuple[int, int],
+                       altura: tuple[int, int]) -> list[Ponto]:
+        """Grade 5×5 entre as bordas (início, fim) dadas em % da largura e da altura da imagem."""
+        passo_x = (largura[1] - largura[0]) / 5
+        passo_y = (altura[1] - altura[0]) / 5
+        return [
+            (int(molde.width * (largura[0] + (coluna + 0.5) * passo_x) / 100),
+             int(molde.height * (altura[0] + (linha + 0.5) * passo_y) / 100))
             for linha in range(5)
             for coluna in range(5)
         ]
-        return {"celulas": celulas}
 
-    # ------------------------------------------------------------------
-    # Geração de cartela
-    # ------------------------------------------------------------------
-
-    def gerar_cartela(self, molde_bytes: bytes, bingo_card, configuracao: _Configuracao,
-                      numero_cartela: int = 1, tamanho_fonte: int = 60) -> tuple[io.BytesIO, str]:
-        """Renderiza os números sobre o molde e retorna (imagem PNG, JSON com dados)."""
-        imagem = Image.open(io.BytesIO(molde_bytes)).convert("RGBA")
-        font = ImageFont.truetype(self.font_path, tamanho_fonte)
-        draw = ImageDraw.Draw(imagem)
-        matriz = bingo_card.to_matrix()
-
-        dados_json: dict = {"numero_cartela": numero_cartela, "celulas": []}
-
-        for celula in configuracao["celulas"]:
-            valor = matriz[celula["linha"]][celula["coluna"]]
-            pos_x, pos_y = self._posicao_centralizada(draw, font, valor,
-                                                       celula["centro_x"], celula["centro_y"])
-            draw.text((pos_x, pos_y), valor, fill=(0, 0, 0), font=font)
-            dados_json["celulas"].append({
-                "linha": celula["linha"],
-                "coluna": celula["coluna"],
-                "coluna_bingo": celula["coluna_bingo"],
-                "numero": valor,
-                "coordenadas": {"centro_x": celula["centro_x"], "centro_y": celula["centro_y"]},
-            })
-
-        return self._imagem_para_buffer(imagem), json.dumps(dados_json, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # Visualização
-    # ------------------------------------------------------------------
-
-    def visualizar_grade(self, molde_bytes: bytes, configuracao: _Configuracao) -> io.BytesIO:
-        """Sobrepõe pontos vermelhos nos centros configurados (para preview)."""
-        imagem = Image.open(io.BytesIO(molde_bytes)).convert("RGBA")
-        draw = ImageDraw.Draw(imagem)
-        font = ImageFont.truetype(self.font_path, 20)
-
-        for celula in configuracao["celulas"]:
-            x, y = celula["centro_x"], celula["centro_y"]
-            raio = 5
-            draw.ellipse([x - raio, y - raio, x + raio, y + raio], fill="red", outline="red")
-            draw.text((x + 10, y - 10), f"{celula['linha']},{celula['coluna']}",
-                      fill=(255, 0, 0), font=font)
-
-        return self._imagem_para_buffer(imagem)
-
-    # ------------------------------------------------------------------
-    # Detecção automática — orquestrador
-    # ------------------------------------------------------------------
-
-    def detectar_quadrados_brancos(self, molde_bytes: bytes, min_area: int = 500,
-                                   max_area: int = 50000,
-                                   esperado: int = 24) -> _Configuracao | None:
-        """
-        Detecta os quadrados do molde via OpenCV e retorna a configuração de células.
-
-        Retorna None se a quantidade detectada não bater com `esperado`.
-        """
-        img = self._decodificar(molde_bytes)
-        if img is None:
-            return None
-
-        quadrados = self._detectar_retangulos(img, min_area, max_area)
-        quadrados = self._remover_duplicatas(quadrados)
-        linhas = self._agrupar_em_linhas(quadrados)
+    def detectar_centros(self, molde: Image.Image, min_area: int, max_area: int,
+                         esperado: int) -> list[Ponto] | None:
+        """Detecta os quadrados do molde; None se a grade não tiver `esperado` (24 ou 25)."""
+        linhas = self._agrupar_em_linhas(self._detectar_quadrados(molde, min_area, max_area))
 
         contagens = [5, 5, 4, 5, 5] if esperado == 24 else [5] * 5
         # Bottom-up so a detected BINGO header row above the grid is skipped.
         for inicio in reversed(range(len(linhas) - 4)):
-            if [len(l) for l in linhas[inicio:inicio + 5]] == contagens:
-                linhas_validas = linhas[inicio:inicio + 5]
+            grade = linhas[inicio:inicio + 5]
+            if [len(linha) for linha in grade] == contagens:
                 break
         else:
-            logger.debug("Squares per row: %s", [len(l) for l in linhas])
             return None
 
         if esperado == 24:
-            linhas_validas = self._inserir_free(linhas_validas)
+            meio = grade[2]
+            meio.insert(2, ((meio[1][0] + meio[2][0]) // 2, meio[1][1]))
+        return [centro for linha in grade for centro in linha]
 
-        return self._construir_configuracao(linhas_validas)
-
-    def visualizar_deteccao(self, molde_bytes: bytes, min_area: int = 500,
-                            max_area: int = 50000,
-                            esperado: int = 24) -> tuple[io.BytesIO | None, _Configuracao | None]:
-        """Retorna preview com pontos verdes sobre os quadrados detectados."""
-        configuracao = self.detectar_quadrados_brancos(molde_bytes, min_area, max_area, esperado)
-        if configuracao is None:
-            return None, None
-
-        img = self._decodificar(molde_bytes)
-        for celula in configuracao["celulas"]:
-            x, y = celula["centro_x"], celula["centro_y"]
-            cv2.circle(img, (x, y), 8, (0, 255, 0), -1)
-            cv2.putText(img, f"{celula['linha']},{celula['coluna']}", (x + 15, y - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
-
-        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        buffer = self._imagem_para_buffer(Image.fromarray(img_rgb))
-        return buffer, configuracao
-
-    # ------------------------------------------------------------------
-    # Detecção automática — métodos privados (SRP)
-    # ------------------------------------------------------------------
-
-    def _detectar_retangulos(self, img, min_area: int,
-                              max_area: int) -> list[_Quadrado]:
-        """Encontra contornos quadrangulares dentro do intervalo de área especificado."""
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-        edges = cv2.Canny(blurred, 50, 150)
-        kernel = np.ones((3, 3), np.uint8)
-        dilated = cv2.dilate(edges, kernel, iterations=2)
-
+    def _detectar_quadrados(self, molde: Image.Image, min_area: int, max_area: int) -> list[Ponto]:
+        """Centros dos contornos quadrangulares dentro do intervalo de área, sem repetir."""
+        gray = cv2.cvtColor(np.array(molde), cv2.COLOR_RGB2GRAY)
+        edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
+        dilated = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2)
         contours, _ = cv2.findContours(dilated, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-        quadrados: list[_Quadrado] = []
 
+        centros: list[Ponto] = []
         for contour in contours:
-            peri = cv2.arcLength(contour, True)
-            approx = cv2.approxPolyDP(contour, 0.02 * peri, True)
+            approx = cv2.approxPolyDP(contour, 0.02 * cv2.arcLength(contour, True), True)
             if len(approx) != 4:
                 continue
-
             x, y, w, h = cv2.boundingRect(approx)
-            area = w * h
-            proporcao = w / float(h) if h > 0 else 0
+            if not (min_area < w * h < max_area and 0.7 < w / h < 1.4):
+                continue
+            centro = (x + w // 2, y + h // 2)
+            # The inner and outer edges of a border give two contours with the same center.
+            if all(np.hypot(centro[0] - cx, centro[1] - cy) >= 20 for cx, cy in centros):
+                centros.append(centro)
+        return centros
 
-            if min_area < area < max_area and 0.7 < proporcao < 1.4:
-                quadrados.append({
-                    "x": x, "y": y, "width": w, "height": h,
-                    "center_x": x + w // 2, "center_y": y + h // 2,
-                    "area": area,
-                })
-
-        return quadrados
-
-    def _remover_duplicatas(self, quadrados: list[_Quadrado],
-                             distancia_minima: int = 20) -> list[_Quadrado]:
-        """Remove quadrados cujos centros estão a menos de `distancia_minima` pixels."""
-        unicos: list[_Quadrado] = []
-        for candidato in quadrados:
-            if not any(
-                np.sqrt((candidato["center_x"] - u["center_x"]) ** 2
-                        + (candidato["center_y"] - u["center_y"]) ** 2) < distancia_minima
-                for u in unicos
-            ):
-                unicos.append(candidato)
-        return unicos
-
-    def _agrupar_em_linhas(self, quadrados: list[_Quadrado],
-                            tolerancia_y: int = 30) -> list[list[_Quadrado]]:
-        """Agrupa quadrados em linhas horizontais por proximidade vertical."""
-        ordenados = sorted(quadrados, key=lambda q: (q["center_y"], q["center_x"]))
-        linhas: list[list[_Quadrado]] = []
-        linha_atual: list[_Quadrado] = []
-        y_anterior: int | None = None
-
-        for quadrado in ordenados:
-            if y_anterior is None or abs(quadrado["center_y"] - y_anterior) < tolerancia_y:
-                linha_atual.append(quadrado)
-            else:
-                linhas.append(sorted(linha_atual, key=lambda q: q["center_x"]))
-                linha_atual = [quadrado]
-            y_anterior = quadrado["center_y"]
-
-        if linha_atual:
-            linhas.append(sorted(linha_atual, key=lambda q: q["center_x"]))
-
-        return linhas
-
-    def _inserir_free(self, linhas: list[list[_Quadrado]]) -> list[list[_Quadrado]]:
-        """Insere o centro do FREE na posição N da linha do meio (que tem 4 quadrados)."""
-        linha_meio = linhas[2]
-        linha_meio.insert(2, {
-            "center_x": (linha_meio[1]["center_x"] + linha_meio[2]["center_x"]) // 2,
-            "center_y": linha_meio[1]["center_y"],
-        })
-        return linhas
-
-    def _construir_configuracao(self, linhas: list[list[_Quadrado]]) -> _Configuracao:
-        """Converte linhas de quadrados detectados em dicionário de configuração."""
-        celulas = [
-            {
-                "linha": i,
-                "coluna": j,
-                "coluna_bingo": "BINGO"[j],
-                "centro_x": quadrado["center_x"],
-                "centro_y": quadrado["center_y"],
-            }
-            for i, linha in enumerate(linhas)
-            for j, quadrado in enumerate(linha)
-        ]
-        return {"celulas": celulas}
-
-    # ------------------------------------------------------------------
-    # Utilitário
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _decodificar(molde_bytes: bytes):
-        return cv2.imdecode(np.frombuffer(molde_bytes, np.uint8), cv2.IMREAD_COLOR)
-
-    @staticmethod
-    def _posicao_centralizada(draw: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFont,
-                               texto: str, centro_x: int, centro_y: int) -> tuple[int, int]:
-        bbox = draw.textbbox((0, 0), texto, font=font)
-        return (centro_x - (bbox[2] - bbox[0]) // 2,
-                centro_y - (bbox[3] - bbox[1]) // 2)
-
-    @staticmethod
-    def _imagem_para_buffer(imagem: Image.Image) -> io.BytesIO:
-        buffer = io.BytesIO()
-        imagem.save(buffer, format="PNG")
-        buffer.seek(0)
-        return buffer
+    def _agrupar_em_linhas(self, centros: list[Ponto], tolerancia_y: int = 30) -> list[list[Ponto]]:
+        """Agrupa os centros em linhas por proximidade vertical, da esquerda para a direita."""
+        linhas: list[list[Ponto]] = []
+        y_anterior = None
+        for centro in sorted(centros, key=lambda c: (c[1], c[0])):
+            if y_anterior is None or centro[1] - y_anterior >= tolerancia_y:
+                linhas.append([])
+            linhas[-1].append(centro)
+            y_anterior = centro[1]
+        return [sorted(linha) for linha in linhas]

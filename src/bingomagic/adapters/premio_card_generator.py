@@ -118,6 +118,8 @@ class PremioCardGenerator:
     def _desenhar_titulo(self, draw: ImageDraw.ImageDraw, titulo: str,
                          fontes: _FontSet, y_offset: int) -> int:
         bbox = draw.textbbox((0, 0), titulo, font=fontes.titulo)
+        if bbox[2] - bbox[0] > self.LIST_WIDTH - 40:
+            raise ValueError("O título do evento não cabe na lista. Use um texto mais curto.")
         x = (self.LIST_WIDTH - (bbox[2] - bbox[0])) // 2
         draw.text((x, y_offset), titulo, fill="black", font=fontes.titulo)
         return y_offset + 85
@@ -146,6 +148,8 @@ class PremioCardGenerator:
             draw.text((x, direita_y), texto_valor, fill="red", font=fontes.info_bold)
             direita_y += 40
         if evento.local:
+            if fontes.info.getlength(f"Local: {evento.local}") > 430:
+                raise ValueError("O local do evento não cabe na lista. Use um texto mais curto.")
             draw.text((self.LIST_WIDTH - 450, direita_y),
                       f"Local: {evento.local}", fill="black", font=fontes.info)
 
@@ -180,8 +184,11 @@ class PremioCardGenerator:
                   fill="black", font=fontes.premio_num)
 
         linhas = self._quebrar_texto(premio.descricao, fontes.premio_texto, col_width - 20)
+        if len(linhas) > 3 or any(fontes.premio_texto.getlength(l) > col_width - 20 for l in linhas):
+            raise ValueError(f"A descrição do {premio.ordem}º prêmio não cabe na lista. "
+                             "Use um texto mais curto.")
         desc_y = cell_y + 45
-        for linha in linhas[:3]:
+        for linha in linhas:
             draw.text((cell_x + 10, desc_y), linha, fill="black", font=fontes.premio_texto)
             desc_y += 25
 

@@ -36,14 +36,6 @@ def test_sorteio_guarda_ordem_e_desfaz():
     assert draw.desfazer_ultimo() is None
 
 
-def test_sortear_numero_nao_repete():
-    draw = BingoDraw()
-    sorteados = [draw.sortear_numero() for _ in range(75)]
-
-    assert sorted(sorteados) == list(range(1, 76))
-    assert draw.sortear_numero() is None
-
-
 def test_nenhum_numero_sorteado():
     faltam = faltantes_por_tipo(CARTELA, [])
 
@@ -61,6 +53,11 @@ def test_coluna_e_diagonal_contam_o_free():
     assert faltantes_por_tipo(CARTELA, [31, 32, 33, 34])["Coluna/diagonal"] == []
     assert faltantes_por_tipo(CARTELA, [1, 17, 49, 65])["Coluna/diagonal"] == []
     assert faltantes_por_tipo(CARTELA, [61, 47, 19, 5])["Coluna/diagonal"] == []
+
+
+def test_quatro_cantos():
+    assert faltantes_por_tipo(CARTELA, [1, 61, 5])["Quatro cantos"] == [65]
+    assert faltantes_por_tipo(CARTELA, [1, 61, 5, 65])["Quatro cantos"] == []
 
 
 def test_cartela_cheia():
@@ -92,7 +89,7 @@ def test_ler_numeros_listas_e_intervalos():
 
 
 def test_ler_numeros_recusa_formato_invalido():
-    for texto in ("abc", "5-2", "1-", "-3", "1-2-3", "1,,x"):
+    for texto in ("abc", "5-2", "1-", "-3", "1-2-3", "1,,x", "1-5000000"):
         try:
             ler_numeros(texto)
         except ValueError:
@@ -102,10 +99,10 @@ def test_ler_numeros_recusa_formato_invalido():
 
 if __name__ == "__main__":
     test_sorteio_guarda_ordem_e_desfaz()
-    test_sortear_numero_nao_repete()
     test_nenhum_numero_sorteado()
     test_quina_falta_um_e_completa()
     test_coluna_e_diagonal_contam_o_free()
+    test_quatro_cantos()
     test_cartela_cheia()
     test_cartela_sem_free_exige_o_centro()
     test_numeros_fora_da_cartela_nao_contam()

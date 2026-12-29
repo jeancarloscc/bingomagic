@@ -1,5 +1,3 @@
-import random
-
 from bingomagic.core.bingo_generator import BingoCard
 
 
@@ -8,15 +6,6 @@ class BingoDraw:
 
     def __init__(self):
         self.sorteados: list[int] = []  # draw order
-
-    def sortear_numero(self) -> int | None:
-        """Sorteia um novo número entre 1 e 75 (sem repetir)."""
-        numeros_restantes = [n for n in range(1, 76) if n not in self.sorteados]
-        if not numeros_restantes:
-            return None
-        sorteado = random.choice(numeros_restantes)
-        self.sorteados.append(sorteado)
-        return sorteado
 
     def numero_ja_sorteado(self, num: int) -> bool:
         """Retorna True se o número já foi sorteado."""
@@ -47,6 +36,7 @@ def faltantes_por_tipo(card: BingoCard, sorteados: list[int]) -> dict[str, list[
     padroes = {
         "Quina": linhas,
         "Coluna/diagonal": colunas + diagonais,
+        "Quatro cantos": [[linhas[0][0], linhas[0][4], linhas[4][0], linhas[4][4]]],
         "Cartela cheia": [[n for coluna in colunas for n in coluna]],
     }
 
@@ -65,7 +55,8 @@ def ler_numeros(texto: str) -> set[int]:
             continue
         inicio, hifen, fim = parte.partition("-")
         inicio, fim = int(inicio), int(fim if hifen else inicio)
-        if inicio > fim:
+        # Card numbers have 4 digits; the limit keeps a typo from building a huge set.
+        if inicio > fim or fim > 9999:
             raise ValueError(f"invalid range: {parte}")
         numeros.update(range(inicio, fim + 1))
     return numeros
