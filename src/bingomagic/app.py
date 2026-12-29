@@ -14,13 +14,15 @@ from bingomagic.adapters.molde_personalizado import MoldePersonalizado
 from bingomagic.adapters.premio_card_generator import PremioCardGenerator, EventoInfo
 
 # --- Configuração inicial ---
-st.set_page_config(page_title="BingoMagic", layout="centered")
+# Set once per run: switching from centered to wide midway makes the draw screen jump.
+st.set_page_config(page_title="BingoMagic",
+                   layout="wide" if st.session_state.get("aba") == "Sorteio" else "centered")
 st.title("🎲 BingoMagic")
 
 # --- Definição de abas ---
 aba = st.sidebar.radio(
     "Escolha:", ["Gerar Cartelas", "Cartelas Vendidas", "Molde Personalizado",
-                 "Lista de Prêmios", "Sorteio"])
+                 "Lista de Prêmios", "Sorteio"], key="aba")
 
 # --- Caminhos ---
 BASE_DIR = os.path.dirname(__file__)
@@ -706,7 +708,6 @@ def _render_telao() -> None:
 
 
 def render_sorteio():
-    st.set_page_config(layout="wide")
     draw = BingoDraw()
     draw.sorteados = carregar_sorteados()
     _render_controles_sorteio(draw)
